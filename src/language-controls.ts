@@ -472,8 +472,10 @@ export function bindLanguageDetails(
   const previousDirection = currentLabelDirections.get(current);
   const retainedDirection =
     previousDirection?.rendered === currentDirection ? previousDirection : undefined;
+  // Discard a superseded render even if initial formatting fails before updating the cache.
+  if (previousDirection && !retainedDirection) currentLabelDirections.delete(current);
   const authoredDirection = retainedDirection ? retainedDirection.authored : currentDirection;
-  let managedCurrentDirection = retainedDirection !== undefined;
+  let renderedDirection = retainedDirection?.rendered;
   let generatedChoices: HTMLButtonElement[] = [];
 
   /** Reads focus from the control's document or shadow root rather than a global document. */
@@ -546,13 +548,14 @@ export function bindLanguageDetails(
       code: active,
     };
     const label = languageLabel(info, options.currentLabel, authoredDirection);
-    // Leave caller-set direction alone unless the binding applies or clears a label direction.
+    // A directionless label clears only the previous render, not a caller or formatter edit.
+    const direction = current.getAttribute("dir");
     renderLanguageLabel(
       current,
       label,
-      managedCurrentDirection ? authoredDirection : current.getAttribute("dir"),
+      direction === renderedDirection ? authoredDirection : direction,
     );
-    managedCurrentDirection = label.dir !== undefined;
+    renderedDirection = label.dir;
     if (label.dir === undefined) currentLabelDirections.delete(current);
     else currentLabelDirections.set(current, { authored: authoredDirection, rendered: label.dir });
     choices.querySelectorAll<HTMLElement>(names.choiceSelector).forEach(choice => {

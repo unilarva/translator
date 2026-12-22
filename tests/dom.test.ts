@@ -1390,6 +1390,59 @@ test("rebinding a details summary preserves authored direction and edits made be
   thirdBinding.dispose();
 });
 
+test("a directionless formatter can edit the details summary direction when rebinding", () => {
+  const { window, translator } = createFixture();
+  translator.addLanguage({ code: "en", nativeName: "English", direction: "ltr" });
+  const details = window.document.createElement("details") as unknown as HTMLDetailsElement;
+  details.innerHTML =
+    "<summary><span data-i18n-language-current></span></summary><div data-i18n-language-options></div>";
+  const current = details.querySelector("span")!;
+  bindLanguageDetails(translator, details).dispose();
+  assert.equal(current.dir, "ltr");
+
+  const binding = bindLanguageDetails(translator, details, {
+    currentLabel: () => {
+      current.dir = "rtl";
+      return "Custom label";
+    },
+  });
+  assert.equal(current.textContent, "Custom label");
+  assert.equal(current.dir, "rtl");
+  binding.dispose();
+});
+
+test("a failed details rebind does not revive stale generated direction on a later bind", () => {
+  const { window, translator } = createFixture();
+  translator.addLanguage({ code: "en", nativeName: "English", direction: "ltr" });
+  translator.addLanguage({ code: "ar", nativeName: "Arabic", direction: "rtl" });
+  const details = window.document.createElement("details") as unknown as HTMLDetailsElement;
+  details.innerHTML =
+    "<summary><span data-i18n-language-current></span></summary><div data-i18n-language-options></div>";
+  const current = details.querySelector("span")!;
+  bindLanguageDetails(translator, details).dispose();
+  assert.equal(current.dir, "ltr");
+
+  current.dir = "auto";
+  const failure = new Error("failed to format the current label");
+  assert.throws(
+    () =>
+      bindLanguageDetails(translator, details, {
+        currentLabel: () => {
+          throw failure;
+        },
+      }),
+    error => error === failure,
+  );
+  assert.equal(current.dir, "auto");
+
+  current.dir = "ltr";
+  translator.setLanguage("ar");
+  const binding = bindLanguageDetails(translator, details);
+  assert.equal(current.textContent, "Arabic");
+  assert.equal(current.dir, "ltr");
+  binding.dispose();
+});
+
 test("custom label metadata describes the text without changing activation or caller-owned choices", () => {
   const { window, translator } = createFixture();
   const select = window.document.createElement("select");

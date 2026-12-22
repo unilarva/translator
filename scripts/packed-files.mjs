@@ -28,6 +28,9 @@ export const publishedAssetFiles = Object.freeze([
 const modules = [
   "index",
   "dom",
+  "dom-binding",
+  "dom-shared",
+  "language-controls",
   "types",
   "translator",
   "interpolation",

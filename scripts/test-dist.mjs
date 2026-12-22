@@ -41,6 +41,13 @@ assert.equal(core.formatRelativeTime(-1, "day", "en", { numeric: "auto" }), "yes
 assert.equal(core.selectPlural(2, "en", { type: "ordinal" }), "two");
 assert.equal(translator.formatRelativeTime(0, "day", { numeric: "auto" }), "today");
 assert.equal(translator.selectPlural(1), "one");
+assert.deepEqual(Object.keys(dom), [
+  "bindLanguageDetails",
+  "bindLanguageSelect",
+  "bindTranslator",
+  "intlDomExtension",
+  "richTextDomExtension",
+]);
 assert.equal(typeof dom.bindTranslator, "function");
 assert.equal(typeof dom.bindLanguageSelect, "function");
 assert.equal(typeof dom.bindLanguageDetails, "function");
@@ -2224,13 +2231,30 @@ try {
       `
       import { Translator } from "@unilarva/translator";
       import { bindTranslator, bindLanguageSelect, bindLanguageDetails } from "@unilarva/translator/dom";
+      import type {
+        TranslatorDomBinding, TranslatorDomOptions, TranslatorDomExtension, TranslatorDomExtensionContext,
+        TranslatorLanguageLabel, TranslatorLanguageSelectBinding, TranslatorLanguageSelectOptions,
+        TranslatorLanguageDetailsBinding, TranslatorLanguageDetailsOptions,
+      } from "@unilarva/translator/dom";
       const translator = new Translator({ fetch });
       translator.loadTranslationFiles([], { fetch, signal: new AbortController().signal });
-      const binding = bindTranslator(translator, document.documentElement, { updateOnCatalogChange: false });
+      const extension: TranslatorDomExtension = {
+        selector: "[data-probe]",
+        update(element, context: TranslatorDomExtensionContext) {
+          element.textContent = context.translator.getLanguage();
+        },
+      };
+      const options: TranslatorDomOptions = { updateOnCatalogChange: false, extensions: [extension] };
+      const binding: TranslatorDomBinding = bindTranslator(translator, document.documentElement, options);
       binding.update();
       binding.dispose();
-      bindLanguageSelect(translator, document.createElement("select")).dispose();
-      bindLanguageDetails(translator, document.querySelector<HTMLDetailsElement>("details")!).dispose();
+      const label: TranslatorLanguageLabel = language => language.code;
+      const selectOptions: TranslatorLanguageSelectOptions = { label };
+      const detailsOptions: TranslatorLanguageDetailsOptions = { currentLabel: label };
+      const select: TranslatorLanguageSelectBinding = bindLanguageSelect(translator, document.createElement("select"), selectOptions);
+      const details: TranslatorLanguageDetailsBinding = bindLanguageDetails(translator, document.querySelector<HTMLDetailsElement>("details")!, detailsOptions);
+      select.dispose();
+      details.dispose();
     `,
     ],
     [

@@ -967,18 +967,22 @@ test("built-in select labels fall back to canonical codes for temporary options"
   }
 });
 
-test("rolls back both language controls when an unregistered active label formatter fails", () => {
+test("releases both controls after formatter failure without reverting rendered DOM", t => {
   for (const control of ["select", "details"] as const) {
     const { window, translator } = createFixture();
     translator.setLanguage("pt-BR");
     const subscriptions = trackSubscriptions(translator);
     const element = window.document.createElement(control);
-    if (control === "details") {
-      element.innerHTML =
-        "<summary><span data-i18n-language-current></span></summary><div data-i18n-language-options></div>";
-    }
+    element.innerHTML =
+      control === "select"
+        ? '<option value="fi">Original</option>'
+        : '<summary><span data-i18n-language-current></span></summary><div data-i18n-language-options><button data-i18n-language="fi">Original</button></div>';
+    const eventType = control === "select" ? "change" : "click";
+    const add = t.mock.method(element, "addEventListener");
+    const remove = t.mock.method(element, "removeEventListener");
+    const failure = new Error("unregistered label failed");
     const label = (language: { code: string }): string => {
-      if (language.code === "pt-BR") throw new Error("unregistered label failed");
+      if (language.code === "pt-BR") throw failure;
       return language.code;
     };
     assert.throws(
@@ -988,9 +992,16 @@ test("rolls back both language controls when an unregistered active label format
           : bindLanguageDetails(translator, element as unknown as HTMLDetailsElement, {
               currentLabel: label,
             }),
-      /unregistered label failed/,
+      error => error === failure,
     );
     assert.equal(subscriptions(), 0);
+    const installed = add.mock.calls.filter(call => call.arguments[0] === eventType);
+    const removed = remove.mock.calls.filter(call => call.arguments[0] === eventType);
+    assert.equal(installed.length, 1);
+    assert.equal(removed.length, 1);
+    assert.equal(removed[0]!.arguments[1], installed[0]!.arguments[1]);
+    const rendered = element.querySelector(control === "select" ? "option" : "button")!;
+    assert.equal(rendered.getAttribute("lang"), "en");
     const markup = element.innerHTML;
     translator.setLanguage("en");
     translator.addLanguage({ code: "sv" });
@@ -1497,11 +1508,15 @@ test("validates owned details structure and rolls back failing initial labels", 
   }
 });
 
-test("preserves details focus within shadow roots on rebuild, removal, and hiding", () => {
+test("synchronizes controls across windows and preserves focus in the details shadow root", () => {
   const { window, translator } = createFixture();
+  const otherWindow = new Window();
   translator.addLanguage({ code: "fi", nativeName: "Suomi" });
-  const host = window.document.createElement("div");
-  window.document.body.append(host);
+  const select = window.document.createElement("select");
+  window.document.body.append(select);
+  const selectBinding = bindLanguageSelect(translator, select as unknown as HTMLSelectElement);
+  const host = otherWindow.document.createElement("div");
+  otherWindow.document.body.append(host);
   const shadow = host.attachShadow({ mode: "open" });
   shadow.innerHTML =
     '<span data-i18n="shared"></span><details open><summary><span data-i18n-language-current></span></summary><div data-i18n-language-options></div></details>';
@@ -1510,17 +1525,28 @@ test("preserves details focus within shadow roots on rebuild, removal, and hidin
   const binding = bindLanguageDetails(translator, details as unknown as HTMLDetailsElement, {
     hideCurrent: true,
   });
-  details.querySelector<HTMLButtonElement>('[data-i18n-language="fi"]')!.focus();
-  assert.equal(window.document.activeElement, host);
+  const finnish = () => details.querySelector<HTMLButtonElement>('[data-i18n-language="fi"]')!;
+  assert.equal(select.options[0]!.ownerDocument, window.document);
+  assert.equal(finnish().ownerDocument, otherWindow.document);
+  finnish().focus();
+  assert.equal(otherWindow.document.activeElement, host);
   translator.addLanguage({ code: "sv" });
-  assert.equal(shadow.activeElement, details.querySelector('[data-i18n-language="fi"]'));
+  assert.equal(shadow.activeElement, finnish());
   translator.removeLanguage("fi");
   assert.equal(shadow.activeElement, details.querySelector("summary"));
   translator.addLanguage({ code: "fi", nativeName: "Suomi" });
-  details.querySelector<HTMLButtonElement>('[data-i18n-language="fi"]')!.focus();
-  translator.setLanguage("fi");
+  finnish().focus();
+  select.value = "fi";
+  select.dispatchEvent(new window.Event("change"));
+  assert.equal(finnish().hidden, true);
   assert.equal(shadow.activeElement, details.querySelector("summary"));
   assert.equal(shadow.querySelector("[data-i18n]")!.textContent, "Jaettu");
+
+  details.querySelector<HTMLButtonElement>('[data-i18n-language="en"]')!.click();
+  assert.equal(select.value, "en");
+  assert.equal(details.open, false);
+  assert.equal(shadow.activeElement, details.querySelector("summary"));
+  selectBinding.dispose();
   binding.dispose();
   markerBinding.dispose();
 });

@@ -14,7 +14,7 @@
  * @author Lari Natri
  */
 
-import type { TranslatorDomExtension } from "./dom.js";
+import type { TranslatorDomExtension } from "./dom-binding.js";
 import { parseRichTextWithAllowedTags, type RichTextNode } from "./rich-text.js";
 import type { Translator } from "./translator.js";
 import { observeCallbackResult } from "./logging.js";

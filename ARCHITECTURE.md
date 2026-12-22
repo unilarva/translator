@@ -15,6 +15,9 @@ This document is for package maintainers. Consumer setup and behavior belong in
   - [`src/rich-text.ts`](#srcrich-textts)
   - [`src/logging.ts`](#srcloggingts)
   - [`src/dom.ts`](#srcdomts)
+  - [`src/dom-binding.ts`](#srcdom-bindingts)
+  - [`src/dom-shared.ts`](#srcdom-sharedts)
+  - [`src/language-controls.ts`](#srclanguage-controlsts)
   - [`src/intl-dom.ts`](#srcintl-domts)
   - [`src/rich-text-dom.ts`](#srcrich-text-domts)
 - [Architectural Invariants](#architectural-invariants)
@@ -73,7 +76,7 @@ The package exposes two library entry points and one metadata subpath:
 | Public subpath                      | Source         | Responsibility                                      |
 | ----------------------------------- | -------------- | --------------------------------------------------- |
 | `@unilarva/translator`              | `src/index.ts` | DOM-free core, Intl helpers, and rich-text parsing. |
-| `@unilarva/translator/dom`          | `src/dom.ts`   | DOM binding and built-in DOM extensions.            |
+| `@unilarva/translator/dom`          | `src/dom.ts`   | DOM binding, language controls, and DOM extensions. |
 | `@unilarva/translator/package.json` | `package.json` | Tooling-readable package metadata.                  |
 
 The root entry's emitted declaration requires TypeScript's `ES2023` library, or `ES2022` plus
@@ -287,11 +290,27 @@ not change translation behavior.
 
 ### `src/dom.ts`
 
-Owns ordinary DOM translation, binding lifecycle, safe textual-attribute policy, and the generic
-extension contract, plus the native select and details language-control bindings. It re-exports the
-built-in Intl and rich-text DOM extensions so consumers need only one browser subpath.
+Explicitly re-exports the browser factories and types from their internal owners. It does not own
+binding state or rendering. Consumers need only one browser subpath.
+
+### `src/dom-binding.ts`
+
+Owns ordinary DOM translation, document metadata, the binding lifecycle, safe textual-attribute
+policy, and the generic extension contract.
 Repeated updates avoid unchanged DOM writes and cache parsed shared-marker
 metadata by its raw attribute value, while still reacting to marker edits.
+
+### `src/dom-shared.ts`
+
+Keeps the marker base validation and script/style content exclusion shared by ordinary bindings and
+language controls. Each owner defines its own marker names and rendering policy.
+
+### `src/language-controls.ts`
+
+Owns the native select and details bindings, including label formatting and choice ownership. One
+private lifecycle helper subscribes to language and registry changes, installs the interaction
+listener, and renders synchronously. Failed setup and disposal release those resources without
+restoring DOM. The controls retain separate population, selection, event, and focus rules.
 
 ### `src/intl-dom.ts`
 

@@ -14,7 +14,7 @@
  * @author Lari Natri
  */
 
-import type { TranslatorDomExtension } from "./dom.js";
+import type { TranslatorDomExtension } from "./dom-binding.js";
 import type { DateFormatOptions, TimeFormatOptions, WeekdayFormatOptions } from "./intl.js";
 
 /** Options for the opt-in Intl formatting DOM extension. */

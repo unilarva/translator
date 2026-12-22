@@ -213,9 +213,9 @@ binding.dispose();
 
 The binding performs an initial update and automatically refreshes after language and effective
 catalog changes. Newly inserted markup and lookup-policy changes, including either fallback setting,
-need `binding.update()` even with automatic catalog refresh enabled. Ordinary
-content markers replace all child content with text; use attribute-only markers to preserve icons or
-other application-owned children:
+need `binding.update()` even with automatic catalog refresh enabled. Ordinary content markers
+preserve matching plain text but replace child markup; use attribute-only markers to preserve icons
+or other application-owned children:
 
 ```html
 <button data-i18n-aria-label="greeting">

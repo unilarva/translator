@@ -388,6 +388,76 @@ test("avoids redundant writes but corrects changed attributes and removes child 
   assert.equal(target.textContent, "Shared");
 });
 
+test("unchanged catalog refresh preserves Intl text and document metadata but still runs extensions", t => {
+  const { window, translator } = createFixture();
+  const html = window.document.documentElement;
+  html.lang = "en";
+  html.dir = "ltr";
+  window.document.body.innerHTML = '<span data-i18n-number="1">1</span>';
+  const target = window.document.querySelector("span")!;
+  const originalText = target.firstChild;
+  const observer = new window.MutationObserver(() => {});
+  observer.observe(html, { attributes: true, childList: true, characterData: true, subtree: true });
+  t.after(() => observer.disconnect());
+
+  let extensionCalls = 0;
+  const binding = bindTranslator(translator, asParentNode(window.document.body), {
+    updateDocumentLanguage: true,
+    updateDocumentDirection: true,
+    extensions: [
+      intlDomExtension(),
+      {
+        selector: "span",
+        update() {
+          extensionCalls++;
+        },
+      },
+    ],
+  });
+  t.after(binding.dispose);
+  assert.equal(observer.takeRecords().length, 0, "initial refresh");
+
+  translator.setTranslation("unrelated", { en: "Catalog changed" });
+  assert.equal(extensionCalls, 2);
+  assert.ok(target.firstChild === originalText);
+  assert.equal(observer.takeRecords().length, 0, "catalog refresh");
+
+  translator.addLanguage({ code: "fi", direction: "rtl" });
+  assert.equal(extensionCalls, 2);
+  assert.equal(observer.takeRecords().length, 0, "unrelated registry change");
+
+  translator.setLanguage("fi");
+  assert.equal(html.lang, "fi");
+  assert.equal(html.dir, "rtl");
+  assert.ok(target.firstChild === originalText);
+  assert.deepEqual(
+    observer.takeRecords().map(record => record.attributeName),
+    ["lang", "dir"],
+  );
+});
+
+test("Intl refresh replaces non-plain children even when their displayed text matches", t => {
+  const { window, translator } = createFixture();
+  const target = window.document.createElement("span");
+  target.setAttribute("data-i18n-number", "12");
+  const binding = bindTranslator(translator, asParentNode(target), {
+    extensions: [intlDomExtension()],
+  });
+  t.after(binding.dispose);
+
+  for (const children of ["<b>12</b>", "12<!-- comment -->"]) {
+    target.innerHTML = children;
+    assert.equal(target.textContent, "12");
+    binding.update();
+    assert.equal(target.childNodes.length, 1);
+    assert.equal(target.firstChild?.nodeType, 3);
+    assert.equal(target.textContent, "12");
+  }
+  target.setAttribute("data-i18n-number", "13");
+  binding.update();
+  assert.equal(target.textContent, "13");
+});
+
 test("reparses changed shared attribute markers and retains explicit precedence", () => {
   const { window, translator } = createFixture();
   window.document.body.innerHTML =
@@ -866,10 +936,13 @@ test("opts into document direction independently and observes registry changes",
 test("updates document language and direction together when both are requested", () => {
   const { window, translator } = createFixture();
   translator.addLanguage({ code: "ar", direction: "rtl" });
+  // The reflected dir getter can normalize case, but the binding still writes the canonical value.
+  window.document.documentElement.setAttribute("dir", "LTR");
   const binding = bindTranslator(translator, asParentNode(window.document.body), {
     updateDocumentLanguage: true,
     updateDocumentDirection: true,
   });
+  assert.equal(window.document.documentElement.getAttribute("dir"), "ltr");
   translator.setLanguage("ar");
   assert.equal(window.document.documentElement.lang, "ar");
   assert.equal(window.document.documentElement.dir, "rtl");

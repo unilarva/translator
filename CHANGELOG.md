@@ -10,6 +10,11 @@
   language registry unchanged in every mode. Callers that caught these exceptions should check
   `report.issues` instead. Parsed JSON and getters that return valid data still work. In a custom
   file loader response, a getter that throws during import still rejects the batch.
+- **DOM observer behavior:** Refreshes no longer replace already-matching plain text from
+  `intlDomExtension()` or rewrite unchanged opt-in `<html lang>` and `<html dir>` attributes.
+  Same-looking child markup is still replaced with text, and matching custom extensions still run.
+  If you used mutation records as refresh notifications, use translator subscriptions for language
+  or catalog changes instead.
 
 ## 0.5.0 - 2026-10-27
 

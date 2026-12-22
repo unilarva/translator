@@ -21,7 +21,7 @@ import type {
 } from "./types.js";
 import type { Translator } from "./translator.js";
 import { emitTranslatorLog } from "./logging.js";
-import { getDataAttributeBase, isUnsafeContentTarget } from "./dom-shared.js";
+import { getDataAttributeBase, isUnsafeContentTarget, writePlainText } from "./dom-shared.js";
 
 const DEFAULT_TRANSLATED_ATTRIBUTES = ["title", "aria-label", "placeholder", "alt"] as const;
 const OPTIONAL_TRANSLATED_ATTRIBUTES = new Set([
@@ -225,8 +225,9 @@ function hasScopeSelector(selector: string): boolean {
  * comma/whitespace-separated allowlisted attribute list using the text key;
  * explicit attribute keys take precedence. Keys are trimmed; empty keys are ignored.
  * A shared list without a non-empty text key is ignored and warns via the optional logger.
- * Text rendering replaces child markup. Template elements/descendants are skipped;
- * script/style targets accept textual attributes but not content or extensions.
+ * Text rendering preserves matching plain text but replaces child markup. Document metadata
+ * is only assigned when it differs. Template elements/descendants are skipped; script/style
+ * targets accept textual attributes but not content or extensions.
  * Prefixes are configurable. Missing keys and interpolation follow translator policy.
  * Refreshes are not transactional: earlier DOM writes remain if a later lookup fails.
  * Initial refresh failure removes subscriptions before rethrowing.
@@ -395,15 +396,7 @@ export function bindTranslator(
       }
 
       if (key && !unsafeTarget) {
-        const translated = translator.translateKey(key, { values });
-        const child = element.firstChild;
-        // Matching aggregate text is insufficient: replace child markup to keep this sink inert.
-        if (!(
-          (child === null && translated === "") ||
-          (child?.nodeType === 3 && child.nextSibling === null && child.nodeValue === translated)
-        )) {
-          element.textContent = translated;
-        }
+        writePlainText(element, translator.translateKey(key, { values }));
       }
     }
 
@@ -449,16 +442,16 @@ export function bindTranslator(
 
   /** Synchronizes opted-in metadata on the configured root's document only. */
   const updateDocument = (): void => {
-    if (!disposed && (options.updateDocumentLanguage || options.updateDocumentDirection)) {
-      const document = ownerDocument(root);
-      if (document?.documentElement) {
-        const language = translator.getLanguage();
-        if (options.updateDocumentLanguage) document.documentElement.lang = language;
-        if (options.updateDocumentDirection) {
-          document.documentElement.dir =
-            translator.getLanguages().find(info => info.code === language)?.direction ?? "ltr";
-        }
-      }
+    if (disposed || (!options.updateDocumentLanguage && !options.updateDocumentDirection)) return;
+    const html = ownerDocument(root)?.documentElement;
+    if (!html) return;
+    const language = translator.getLanguage();
+    if (options.updateDocumentLanguage && html.lang !== language) html.lang = language;
+    if (options.updateDocumentDirection) {
+      const direction =
+        translator.getLanguages().find(info => info.code === language)?.direction ?? "ltr";
+      // The reflected dir getter can hide noncanonical attribute casing.
+      if (html.getAttribute("dir") !== direction) html.dir = direction;
     }
   };
 

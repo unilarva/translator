@@ -15,7 +15,7 @@
  */
 
 import type { TranslatorDomExtension } from "./dom-binding.js";
-import { getDataAttributeBase } from "./dom-shared.js";
+import { getDataAttributeBase, writePlainText } from "./dom-shared.js";
 import type { DateFormatOptions, TimeFormatOptions, WeekdayFormatOptions } from "./intl.js";
 import type { Translator } from "./translator.js";
 
@@ -168,8 +168,9 @@ function fractionDigits(element: Element, attribute: string): number | undefined
 /**
  * Creates a text-only DOM extension for number/currency/field values and datetime ranges.
  * Register the returned extension in `bindTranslator` options to opt in to its
- * synchronous update/disposal lifecycle. All rendered output replaces textContent,
- * never interpreting it as HTML; the binding excludes template and script/style targets.
+ * synchronous update/disposal lifecycle. Output is always plain text, never HTML.
+ * Matching plain text is preserved, but child markup is replaced even if its text matches.
+ * The binding excludes template and script/style targets.
  *
  * @remarks
  * Each matching element must have exactly one single marker (`data-i18n-number`,
@@ -369,7 +370,7 @@ export function intlDomExtension(options: IntlDomExtensionOptions = {}): Transla
       .join(","),
     /** Commits plain text only after selection, validation and formatting succeed. */
     update(element, { translator }): void {
-      element.textContent = formatElement(element, translator);
+      writePlainText(element, formatElement(element, translator));
     },
   };
 }

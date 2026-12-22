@@ -297,15 +297,17 @@ binding state or rendering. Consumers need only one browser subpath.
 
 Owns ordinary DOM translation, document metadata, the binding lifecycle, safe textual-attribute
 policy, and the generic extension contract.
-Repeated updates avoid unchanged DOM writes and cache parsed shared-marker
-metadata by its raw attribute value, while still reacting to marker edits.
+Repeated updates compare against live text and attribute values before writing and cache parsed
+shared-marker metadata by its raw attribute value, while still reacting to marker edits.
 
 ### `src/dom-shared.ts`
 
 Owns the default marker prefix, prefix validation, and `data-` base construction for the ordinary
 binding, language details, and both built-in extensions. Each owner keeps its own marker suffixes,
 selectors, and rendering policy. This module also shares the script/style content exclusion between
-the binding and language controls.
+the binding and language controls. The ordinary binding and Intl extension share a plain-text writer:
+only an empty target with empty output or a sole matching `Text` child can skip the write. Comparing
+aggregate `textContent` would incorrectly preserve child markup.
 
 ### `src/language-controls.ts`
 
@@ -325,10 +327,10 @@ There is no single-datetime marker. The same marker list drives selector generat
 including both range endpoints so orphan ends are discovered. Selection requires exactly one single
 kind or one complete nonempty pair before format options are read; options alone are not targets.
 The family switch validates only that family's options after the shared reads and delegates to the
-matching Translator method. A single `textContent` write commits the native string unchanged, without
-separators, parts rendering, generated spans or HTML. Attribute values are not catalog keys or
-interpolation values. Failures preserve old content and remain isolated from valid siblings through
-the existing extension error boundary.
+matching Translator method. The shared writer uses `textContent` when needed to commit the native
+string unchanged, without separators, parts rendering, generated spans or HTML. Attribute values are
+not catalog keys or interpolation values. Failures preserve old content and remain isolated from
+valid siblings through the existing extension error boundary.
 
 Styles apply to singles and ranges. Calendar `date-style` accepts exact untrimmed, case-sensitive
 full/long/medium/short tokens and conflicts with `year` by presence, including empty attributes.
@@ -555,8 +557,9 @@ nested bindings can intentionally or accidentally target the same elements. Buil
 construct their own selectors, so their prefix must match their owning binding's prefix when
 consumers want one marker namespace.
 
-Every matching extension runs independently. `dispose()` removes all installed subscriptions and stops later
-automatic updates; it does not attempt to restore old DOM content.
+Every matching extension runs independently, even when built-in writes were skipped. Text and metadata
+write checks do not cache lookups or formatting results. `dispose()` removes all installed
+subscriptions and stops later automatic updates; it does not attempt to restore old DOM content.
 Opting out of catalog updates permits manual import batching with one explicit `update()` afterward;
 language updates remain automatic. Lookup-policy changes and inserted markup always require explicit
 updates, not synthesized catalog or language events.
@@ -564,10 +567,11 @@ updates, not synthesized catalog or language events.
 `updateDocumentDirection` is opt-in (default `false`) and independent of `updateDocumentLanguage`.
 It writes the owning document's `html.dir` from the exact active canonical registry entry's
 `direction ?? "ltr"`, also using `"ltr"` when unregistered. Never reuse translation fallback chains
-or infer direction from scripts. Initial/manual/language updates refresh direction; an independently
-owned registry subscription refreshes it even with `updateOnCatalogChange: false` and must be
-released on disposal or failed initialization. This does not implement per-string bidi isolation
-or CSS mirroring.
+or infer direction from scripts. Compare the raw `dir` attribute rather than its normalized getter
+so missing and noncanonical values are still corrected. Initial/manual/language updates refresh
+direction; an independently owned registry subscription refreshes it even with
+`updateOnCatalogChange: false` and must be released on disposal or failed initialization. This does
+not implement per-string bidi isolation or CSS mirroring.
 
 Validate extension syntax and reject scope-dependent selectors before subscription. Factory failures
 must remove every installed subscription and listener. Ordinary lookup failures under the `throw`

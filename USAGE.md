@@ -1553,6 +1553,12 @@ even when `updateOnCatalogChange` is `false`. The registry subscription is relea
 This is document-level direction only, not per-string bidi isolation or CSS mirroring; applications
 own those concerns.
 
+Refreshes leave enabled `lang` and `dir` attributes alone when they already match the desired values.
+Ordinary and Intl text rendering also preserve a matching single text node (or an already empty
+target for empty output). A refresh may therefore produce no mutation records. Use translator
+subscriptions for language or catalog notifications, not a `MutationObserver` on rendered output.
+Matching custom extension callbacks still run on refresh.
+
 Ordinary content updates and extension callbacks are skipped on `script` and `style` elements,
 including SVG elements: their text is an active code/style sink, not inert display text. Safe textual
 attribute markers can still update those elements. Failed factory initialization removes any
@@ -1829,7 +1835,7 @@ translator.setLanguage("fi"); // Updates the inserted card through the body bind
 <img data-i18n-alt="cover.alt" src="/validated-cover.jpg" alt="" />
 ```
 
-- `data-i18n` always assigns `textContent`.
+- `data-i18n` renders plain text through `textContent`, replacing child markup even if its text matches.
 - `data-i18n-attrs` applies the same key to comma- or whitespace-separated allowlisted attributes
   in addition to content. Without a non-empty `data-i18n` key, the binding ignores the shared list
   and emits an `invalid-dom-marker` warning if a DOM logger is configured. This also applies to
@@ -1993,7 +1999,8 @@ string grammars. Resolving local editor fields into instants, DST gaps/overlaps 
 application-owned.
 
 Values come from attributes, not catalog keys or interpolation values. Each range delegates to its
-matching Translator range method and assigns the **one native range string** to `textContent`.
+matching Translator range method and renders the **one native range string** as plain text.
+Single values and ranges preserve a matching text node but replace child markup even if its text matches.
 Native punctuation, spacing, shared fields/affixes, and equal/rounded-equal behavior are preserved;
 there is no custom separator, HTML interpretation, parts mode, or generated part elements. Use core
 parts APIs with an application-owned renderer when structured output is needed.

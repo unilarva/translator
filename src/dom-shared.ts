@@ -2,8 +2,8 @@
 // SPDX-License-Identifier: Apache-2.0
 
 /**
- * Package-private marker prefix and content-target rules shared by the DOM binding,
- * language controls, and extensions.
+ * Package-private marker naming, content-target rules, and plain-text rendering
+ * shared by the DOM binding, language controls, and extensions.
  *
  * SPDX-FileCopyrightText: 2020-2026 Lari Natri <lari.natri@iki.fi>
  * SPDX-License-Identifier: Apache-2.0
@@ -25,4 +25,16 @@ export function getDataAttributeBase(attributePrefix?: string): string {
 /** Script/style text is executable content even when assigned through textContent. */
 export function isUnsafeContentTarget(element: Element): boolean {
   return /^(script|style)$/i.test(element.localName);
+}
+
+/** Preserves matching plain text, but replaces markup even when its visible text matches. */
+export function writePlainText(element: Element, text: string): void {
+  const child = element.firstChild;
+  if (
+    (child === null && text === "") ||
+    (child?.nodeType === 3 && child.nextSibling === null && child.nodeValue === text)
+  ) {
+    return;
+  }
+  element.textContent = text;
 }

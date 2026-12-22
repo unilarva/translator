@@ -75,6 +75,9 @@
     "clean": "rm -rf dist",
     "test": "node --test --import tsx tests/**/*.test.ts",
     "test:dist": "node ./scripts/test-dist.mjs",
+    "test:browser": "node ./scripts/test-browser.mjs",
+    "test:browser:docker": "node ./scripts/test-browser.mjs --docker",
+    "test:browser:docker:webkit": "node ./scripts/test-browser.mjs --docker webkit",
     "typecheck:src": "tsc -p tsconfig.build.json --noEmit",
     "typecheck:test": "tsc -p tsconfig.test.json",
     "typecheck": "npm run typecheck:src && npm run typecheck:test",
@@ -86,6 +89,7 @@
   "devDependencies": {
     "@types/node": "22.13.17",
     "happy-dom": "^21.0.4",
+    "playwright": "1.61.1",
     "prettier": "^3.9.10",
     "tsx": "^4.23.15",
     "typescript": "^7.0.2"

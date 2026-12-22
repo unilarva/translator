@@ -26,7 +26,7 @@ const { assertPublishedFiles, publishedRootFiles, publishedAssetFiles, published
   };
 
 test("authored modules retain module documentation and SPDX headers", async () => {
-  for (const directory of ["src", "scripts", "tests"]) {
+  for (const directory of ["src", "scripts", "tests", "tests/browser"]) {
     const base = new URL(`../${directory}/`, import.meta.url);
     for (const filename of await readdir(base)) {
       if (!/\.(?:ts|mjs)$/.test(filename)) continue;

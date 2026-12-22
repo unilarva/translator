@@ -698,7 +698,13 @@ details without considering whether consumers may treat catalogs as sensitive da
 
 ## Testing Strategy
 
-Tests use Node's test runner through `tsx` and Happy DOM for browser-shaped behavior:
+Node runs the main suite without launching browsers. Pure tests use Node directly; DOM tests use
+Happy DOM to exercise package logic and edge cases with a simulated DOM. The separate
+[Playwright smoke test](#browser-smoke) runs the installed package in real engines for native
+keyboard activation, focus, and browser Intl behavior. It complements the broader Node suite rather
+than duplicating it.
+
+The main suite runs through `tsx`, with a separate JavaScript distribution check:
 
 - `tests/core.test.ts`: imports, lookup, interpolation, fallback, snapshots, subscriptions,
   loading, and logging.
@@ -816,12 +822,12 @@ Capability scenarios independently remove DateTimeFormat `format`, `formatToPart
 and remedy; unrelated operations/imports and ordinary siblings survive. All six DOM ranges fail only
 when their corresponding native string-range operation is missing, not when parts methods are absent.
 
-Coverage limits: these are bundled source/built-entry desktop checks, **not clean-installed-package
-browser loading**, the complete Node suite in browsers, shipping Safari, minimum-browser qualification,
-mobile presets/physical devices or exhaustive locale/ICU/tzdata coverage. Node tarball runtime and
-Happy DOM checks do not fill those gaps. These browser probes are manual qualification, not a package
-browser CI gate. Future qualification must separately identify its tested entry, engine and host data;
-do not infer support from declarations or sanitize native weekday output to hide leakage.
+Coverage limits: those historical probes were manual bundled source/built-entry desktop checks. The
+[installed-package browser smoke](#browser-smoke) now covers a narrower set of cases in CI. Neither
+repeats the complete Node suite in browsers or qualifies shipping Safari, minimum browser versions,
+mobile presets/physical devices or exhaustive locale/ICU/tzdata coverage. Future qualification must
+separately identify its tested entry, engine and host data; do not infer support from declarations or
+sanitize native weekday output to hide leakage.
 Strict consumer fixtures currently use the locked TypeScript compiler and NodeNext resolution;
 they do not establish a compiler-version or installed-consumer Bundler-resolution matrix.
 
@@ -844,7 +850,7 @@ npm run build
 npm run test:dist
 ```
 
-The complete local gate is:
+The standard local gate is:
 
 ```sh
 npm run validate
@@ -860,10 +866,33 @@ reproducible installation.
 For every package change:
 
 - update or add tests for behavior and public boundaries;
-- update `CHANGELOG.md`;
+- update `CHANGELOG.md` for consumer-relevant changes;
 - update `README.md` or `USAGE.md` when consumer behavior changes;
 - update this document when modules, invariants, data flow, or maintenance procedures change;
 - verify affected consumer integrations when behavior changes.
+
+### Browser Smoke
+
+From the package directory, use the same Playwright browsers locally or in the matching Docker image:
+
+```sh
+npx playwright install chromium firefox webkit  # native run only; requires host browser libraries
+npm run test:browser                           # all three engines; append -- chromium for one
+npm run test:browser:docker                     # all three engines with Docker
+npm run test:browser:docker:webkit              # WebKit without host browser libraries
+```
+
+The runner builds and packs the package, then installs the tarball offline in a temporary consumer.
+Pass `--tarball /path/to/candidate.tgz` after `--` to test an existing candidate instead. GitHub CI's
+`exact-pack` job tests that same tarball before uploading it. Docker derives the matching Noble image
+tag from the installed Playwright version and runs without networking. The browser resolves the
+installed root and `/dom` ESM via an import map generated from the tarball's exports; there is no
+bundler or listening server. The fixture checks native keyboard activation, live language/registry
+refresh and focus inside a shadow root, plus one DOM date range against the browser's own Intl and
+the corresponding missing-method diagnostic. Keep this a smoke test, not a second unit suite.
+
+The fixture and Playwright are development-only. `validate`, `prepack`, and the strict no-DOM root
+type checks still run without browsers or Docker.
 
 ## Adding Or Changing Features
 

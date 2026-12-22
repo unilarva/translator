@@ -1250,6 +1250,116 @@ test("invalid replace-all input does not destroy valid existing translations", (
   assert.equal(translator.translateKey("retained"), "Retained");
 });
 
+test("a non-enumerable catalog does not satisfy the import envelope", () => {
+  const translator = new Translator();
+  translator.setTranslation("kept", { en: "Kept" });
+  const registry = translator.getLanguages();
+  let notifications = 0;
+  translator.subscribeCatalog(() => notifications++);
+  translator.subscribeLanguages(() => notifications++);
+
+  const root = Object.defineProperty(
+    { languages: { fi: { nativeName: "Suomi" } } },
+    "multilingual-data",
+    {
+      value: { greeting: { en: "Hello" } },
+    },
+  );
+  const { importedKeys, importedValues, importedLanguages, issues } = translator.importTranslations(
+    { "translator-i18n": root },
+    { mode: "replace-all", languageMode: "replace" },
+  );
+
+  assert.equal(translator.translateKey("kept"), "Kept");
+  assert.deepEqual(translator.getLanguages(), registry);
+  assert.equal(notifications, 0);
+  assert.deepEqual([importedKeys, importedValues, importedLanguages], [0, 0, 0]);
+  assert.deepEqual(
+    issues.map(({ code, path }) => [code, path]),
+    [["invalid-root", "translator-i18n"]],
+  );
+});
+
+test("does not update either store when the only catalog disappears before traversal", () => {
+  for (const options of [undefined, { mode: "replace-all", languageMode: "replace" }] as const) {
+    const translator = new Translator();
+    translator.setTranslation("kept", { en: "Kept" });
+    const registry = translator.getLanguages();
+    let notifications = 0;
+    translator.subscribeCatalog(() => notifications++);
+    translator.subscribeLanguages(() => notifications++);
+
+    const root = {
+      get languages() {
+        Reflect.deleteProperty(root, "language-data");
+        return { fi: { nativeName: "Suomi" } };
+      },
+      "language-data": { en: { greeting: "Hello" } },
+    };
+    const { importedKeys, importedValues, importedLanguages, issues } =
+      translator.importTranslations({ "translator-i18n": root }, options);
+
+    assert.equal(translator.translateKey("kept"), "Kept");
+    assert.deepEqual(translator.getLanguages(), registry);
+    assert.equal(notifications, 0);
+    assert.deepEqual([importedKeys, importedValues, importedLanguages], [0, 0, 0]);
+    const expectedIssues = [["invalid-data-bundle", "translator-i18n"]];
+    if (options) expectedIssues.push(["destructive-import-aborted", ""]);
+    assert.deepEqual(
+      issues.map(({ code, path }) => [code, path]),
+      expectedIssues,
+    );
+  }
+});
+
+test("skips a later catalog deleted or made non-enumerable while reading an earlier one", () => {
+  for (const action of ["delete", "hide"]) {
+    const translator = new Translator();
+    translator.setTranslation("kept", { en: "Kept" });
+    const root = {
+      get "multilingual-data"() {
+        if (action === "delete") Reflect.deleteProperty(root, "language-data");
+        else Object.defineProperty(root, "language-data", { enumerable: false });
+        return { greeting: { en: "Hello" } };
+      },
+      get "language-data"() {
+        return assert.fail(`A catalog removed from enumeration (${action}) should not be read`);
+      },
+    };
+    const report = translator.importTranslations(
+      { "translator-i18n": root },
+      { mode: "replace-all" },
+    );
+    assert.deepEqual(report, {
+      importedKeys: 1,
+      importedValues: 1,
+      importedLanguages: 0,
+      issues: [],
+    });
+    assert.deepEqual([...translator.getTranslationData().keys()], ["greeting"]);
+    assert.equal(translator.translateKey("greeting"), "Hello");
+  }
+});
+
+test("replace-all still clears translations when given an explicit empty catalog", () => {
+  for (const data of [bundle({}), languageBundle({})]) {
+    const translator = new Translator();
+    translator.setTranslation("kept", { en: "Kept" });
+    let notifications = 0;
+    translator.subscribeCatalog(() => notifications++);
+
+    const report = translator.importTranslations(data, { mode: "replace-all" });
+    assert.deepEqual(report, {
+      importedKeys: 0,
+      importedValues: 0,
+      importedLanguages: 0,
+      issues: [],
+    });
+    assert.equal(translator.getTranslationData().size, 0);
+    assert.equal(notifications, 1);
+  }
+});
+
 test("destructive imports with validation issues are rejected before data is removed", () => {
   const translator = new Translator();
   translator.importTranslations(bundle({ retained: { en: "Retained", fi: "Säilytetty" } }));

@@ -397,10 +397,10 @@ interpret ordinary translations as markup. Escaping belongs at the final consume
 
 ### Explicit Bundle Envelopes
 
-Runtime imports require a `translator-i18n` namespace containing `multilingual-data`,
-`language-data`, or both. Each property has one fixed orientation; do not infer schemas or accept
-ambiguous unwrapped records. The namespace distinguishes catalog entries from metadata and provides
-room for deliberate format evolution.
+Runtime imports require a `translator-i18n` namespace with at least one own enumerable catalog
+property: `multilingual-data` or `language-data`. Each property has one fixed orientation; do not
+infer schemas or accept ambiguous unwrapped records. The namespace distinguishes catalog entries
+from metadata and provides room for deliberate format evolution.
 
 An optional `languages` property contains language metadata keyed by language code. Its independent
 `languageMode` is `merge`, `replace`, or `ignore`; ignoring must skip validation as well as mutation.
@@ -416,6 +416,10 @@ Imports build candidate state before committing it. An issue-bearing `replace-ke
 not partially replace existing keys. An issue-bearing `replace-all` operation must not erase an
 existing store, and an issue-bearing language `replace` must not erase an existing registry. An
 empty target may accept a valid subset because there is no prior state to lose.
+
+At least one catalog property must actually be read before either store can commit. This prevents
+`replace-all` from treating skipped catalogs as an intentional clear. Staged registry metadata is
+not a substitute for a catalog. An explicit empty catalog record still authorizes a clear.
 
 Any new validation step must run before the candidate is committed and must preserve report counts
 for aborted imports.
@@ -506,13 +510,15 @@ have already changed and notified those categories. Never roll back callback wri
 
 ### Import
 
-1. Verify the root namespace contains at least one recognized translation data property.
+1. Verify the root namespace contains at least one own enumerable catalog property.
 2. Unless ignored, validate optional registry metadata into a temporary canonical map.
-3. Visit `multilingual-data` and `language-data` in namespace property order.
+3. Visit `multilingual-data` and `language-data` in namespace property order. Recheck enumerability
+   before each read in case an earlier getter removed or hid it.
 4. Validate each property's fixed orientation while building temporary maps and issue records.
    Accept plain records across realms, not class instances, and reject sparse string arrays.
 5. Concatenate string-array values and apply configured literal source replacements before storage.
-6. Evaluate whether issues make either selected destructive mode unsafe.
+6. Reject if no catalog property was read, and check whether issues make either selected
+   destructive mode unsafe.
 7. Commit only affected staged key and registry maps; avoid copying unrelated catalog entries.
 8. Return counts and issues, emit catalog and registry events only for effective changes, and optionally emit
    structured diagnostics.

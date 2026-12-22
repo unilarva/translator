@@ -167,9 +167,10 @@ files, orient the same data by language:
 }
 ```
 
-`multilingual-data` and `language-data` may coexist in one namespace. Optional `languages` metadata
-can populate the independent selectable-language registry. The detailed guide also covers ordering,
-registry import policy, concatenated string arrays, validation reports, and atomic import modes.
+`multilingual-data` and `language-data` may coexist in one namespace. At least one must be an own,
+enumerable property. Optional `languages` metadata can populate the independent selectable-language
+registry. The detailed guide also covers ordering, registry import policy, concatenated string
+arrays, validation reports, and atomic import modes.
 If a getter throws while `importTranslations()` reads an in-memory bundle, the report identifies
 the unreadable part and the bundle is not applied.
 

@@ -257,13 +257,13 @@ function unwrapTranslationData(
     return null;
   }
   if (
-    !Object.prototype.hasOwnProperty.call(wrapped, MULTILINGUAL_DATA_KEY) &&
-    !Object.prototype.hasOwnProperty.call(wrapped, LANGUAGE_DATA_KEY)
+    !Object.prototype.propertyIsEnumerable.call(wrapped, MULTILINGUAL_DATA_KEY) &&
+    !Object.prototype.propertyIsEnumerable.call(wrapped, LANGUAGE_DATA_KEY)
   ) {
     report.issues.push({
       path: I18N_ROOT_KEY,
       code: "invalid-root",
-      message: `Translation data '${I18N_ROOT_KEY}' must contain '${MULTILINGUAL_DATA_KEY}' or '${LANGUAGE_DATA_KEY}'.`,
+      message: `Translation data '${I18N_ROOT_KEY}' must contain an own enumerable '${MULTILINGUAL_DATA_KEY}' or '${LANGUAGE_DATA_KEY}' property.`,
     });
     return null;
   }
@@ -687,12 +687,13 @@ export class Translator {
    * Merge imports can accept valid parts despite issues. Issues abort replace-keys imports and
    * replace-all on a nonempty catalog, or metadata replacement on a nonempty registry when
    * the bundle supplies languages. These blocked imports leave both stores unchanged.
+   * Without a catalog property to read, neither store is updated; an explicit empty catalog is valid.
    * A throwing getter in data the importer reads rejects the entire bundle in every mode.
    * After envelope validation, read failures receive the same destructive-import marker as
    * other validation issues when these guards apply.
    * Effective catalog/registry changes notify subscribers after both stores are committed.
    *
-   * @param data - Untrusted bundle containing `translator-i18n` and at least one catalog property.
+   * @param data - Untrusted bundle with at least one own enumerable catalog property in `translator-i18n`.
    * @param options - Independent catalog/metadata modes (both default to merge) and replacements.
    * @returns Accepted-entry counts and validation issues, including unreadable bundle data.
    * @throws TypeError for invalid options, modes, or nonprimitive replacement values.
@@ -834,10 +835,14 @@ export class Translator {
       }
     }
 
+    let hasReadCatalog = false;
     for (const bundleName of Object.keys(root)) {
       if (bundleName !== MULTILINGUAL_DATA_KEY && bundleName !== LANGUAGE_DATA_KEY) continue;
+      // An earlier getter can remove or hide a later catalog after Object.keys() has listed it.
+      if (!Object.prototype.propertyIsEnumerable.call(root, bundleName)) continue;
       const bundlePath = `${I18N_ROOT_KEY}.${bundleName}`;
       const rawBundle = readBundleData(bundlePath, "invalid-data-bundle", () => root[bundleName]);
+      hasReadCatalog = true;
       if (!isRecord(rawBundle)) {
         report.issues.push({
           path: bundlePath,
@@ -929,9 +934,20 @@ export class Translator {
     }
     report.importedKeys = validKeys.size;
 
+    if (!hasReadCatalog) {
+      report.issues.push({
+        path: I18N_ROOT_KEY,
+        code: "invalid-data-bundle",
+        message: "No enumerable catalog property remained to import.",
+      });
+    }
     if (report.issues.length > 0) {
       const destructive = this.#isDestructiveImport(options, hasLanguageRegistry);
-      if (destructive || (validKeys.size === 0 && incomingLanguages.size === 0)) {
+      if (
+        !hasReadCatalog ||
+        destructive ||
+        (validKeys.size === 0 && incomingLanguages.size === 0)
+      ) {
         return this.#rejectImport(report.issues, mode, destructive);
       }
     }

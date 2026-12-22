@@ -11,6 +11,11 @@
   `destructive-import-aborted` after the underlying issue. Callers that caught these exceptions
   should check `report.issues` instead. Parsed JSON and getters that return valid data still work.
   A throwing getter in a custom file loader response still rejects the batch with the original error.
+- **Programmatic bundle change:** A bundle whose only catalog is non-enumerable now reports
+  `invalid-root` without changing the catalog or language registry, instead of silently clearing
+  translations in `replace-all` mode. Make the catalog property enumerable to import it, or use an
+  explicit empty catalog to clear translations. A catalog deleted or hidden by an earlier getter
+  is skipped; if no catalog is read, the import is rejected. Parsed JSON is unaffected.
 - **DOM observer behavior:** Refreshes no longer replace already-matching plain text from
   `intlDomExtension()` or rewrite unchanged opt-in `<html lang>` and `<html dir>` attributes.
   Same-looking child markup is still replaced with text, and matching custom extensions still run.

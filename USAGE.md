@@ -188,10 +188,11 @@ Language codes are map keys so imports can merge by canonical BCP 47 code. Regis
 not create translations, and catalog languages do not automatically become selectable registry
 entries.
 
-Both bundle forms may occur in the same namespace. Recognized properties are processed in their
-JavaScript object enumeration order, which preserves JSON source order for the named
-`multilingual-data` and `language-data` properties. Later values for the same key and canonical
-language overwrite earlier values under the default merge behavior:
+Both bundle forms may occur in the same namespace. At least one catalog property must be own and
+enumerable; a namespace with only hidden or inherited catalogs reports `invalid-root` and does not
+change either store. Catalog properties are processed in their JavaScript object enumeration order,
+which preserves JSON source order for `multilingual-data` and `language-data`. Later values for the
+same key and canonical language overwrite earlier values under the default merge behavior:
 
 ```json
 {
@@ -239,8 +240,11 @@ allow a partial merge. Check `report.issues` rather than catching a getter excep
 application needs to handle getter errors itself, evaluate the getters when building a plain data
 bundle before calling `importTranslations()`.
 
-Getters can run application code; import does not undo their side effects or guarantee that it can
-inspect arbitrary proxies. Errors from invalid import options still throw.
+If an earlier getter deletes or hides a catalog property before it is read, that property is
+skipped. If no catalog is read after envelope validation, the bundle is rejected with
+`invalid-data-bundle`; the replacement guards below still apply. Import does not undo getter side
+effects or guarantee that it can inspect arbitrary proxies. Errors from invalid import options
+still throw.
 
 ### Import Options
 
@@ -271,7 +275,9 @@ Import modes are explicit:
   keys remain.
 - `replace-keys` replaces the complete language map of every valid key present in the bundle. Keys
   absent from the bundle remain.
-- `replace-all` clears all existing keys before importing the bundle.
+- `replace-all` replaces all existing keys with the imported catalog. An explicit empty catalog
+  (`"multilingual-data": {}` or `"language-data": {}`) clears the store; a missing or hidden catalog
+  does not.
 
 Once the bundle envelope passes validation, an issue-bearing `replace-keys` import is not applied.
 An issue-bearing `replace-all` import is not applied when the translator already contains

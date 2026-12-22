@@ -12,7 +12,7 @@ import assert from "node:assert/strict";
 import test from "node:test";
 import { Window } from "happy-dom";
 
-import { Translator } from "../src/index.ts";
+import { Translator, type TranslatorLogEntry } from "../src/index.ts";
 import { bindLanguageDetails, bindLanguageSelect, bindTranslator } from "../src/dom.ts";
 import { asElement, asParentNode } from "./dom-test-utils.ts";
 
@@ -292,6 +292,38 @@ test("updates a marked root and allowlisted shared attributes", () => {
   assert.equal(target.title, "Jaettu");
   binding.dispose();
 });
+
+for (const attributePrefix of [undefined, "preview"]) {
+  const keyMarker = `data-${attributePrefix ?? "i18n"}`;
+  const sharedMarker = `${keyMarker}-attrs`;
+  test(`warns when ${sharedMarker} is the only translation marker`, t => {
+    const { window, translator } = createFixture();
+    window.document.body.innerHTML = `<button ${sharedMarker}="title,aria-label" title="Original"><i>Keep me</i></button>`;
+    const target = window.document.querySelector("button")!;
+    const original = target.outerHTML;
+    const diagnostics: TranslatorLogEntry[] = [];
+    const binding = bindTranslator(translator, asParentNode(window.document.body), {
+      attributePrefix,
+      logger: entry => {
+        diagnostics.push(entry);
+      },
+    });
+    t.after(binding.dispose);
+
+    const warning = {
+      level: "warn",
+      component: "dom",
+      event: "invalid-dom-marker",
+      message: `${sharedMarker} requires a non-empty ${keyMarker} translation key.`,
+    };
+    assert.deepEqual(diagnostics.splice(0), [warning]);
+    assert.equal(target.outerHTML, original);
+
+    binding.update(asParentNode(target));
+    assert.deepEqual(diagnostics, [warning]);
+    assert.equal(target.outerHTML, original);
+  });
+}
 
 test("avoids redundant writes but corrects changed attributes and removes child markup", () => {
   const { window, translator } = createFixture();

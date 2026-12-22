@@ -2,6 +2,10 @@
 
 ## Unreleased
 
+- DOM bindings now warn via the optional logger when `data-i18n-attrs` (or its custom-prefix
+  equivalent) has no non-empty translation key, even if it is the only marker on the element.
+  The shared attribute list is still ignored.
+
 ## 0.5.0 - 2026-10-27
 
 - **Breaking:** Make all four `formatDate*` APIs calendar-only, rejecting Date instants and clock/zone

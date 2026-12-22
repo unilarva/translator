@@ -358,6 +358,7 @@ function normalizeChoiceLanguage(language: string, logger: TranslatorLogger | nu
  * and `-alt` markers supply independent attribute keys. `data-i18n-attrs` is a
  * comma/whitespace-separated allowlisted attribute list using the text key;
  * explicit attribute keys take precedence. Keys are trimmed; empty keys are ignored.
+ * A shared list without a non-empty text key is ignored and warns via the optional logger.
  * Text rendering replaces child markup. Template elements/descendants are skipped;
  * script/style targets accept textual attributes but not content or extensions.
  * Prefixes are configurable. Missing keys and interpolation follow translator policy.
@@ -433,7 +434,14 @@ export function bindTranslator(
     allowedAttributes.add(name);
   }
 
-  const builtInSelector = [names.key, names.title, names.ariaLabel, names.placeholder, names.alt]
+  const builtInSelector = [
+    names.key,
+    names.attrs,
+    names.title,
+    names.ariaLabel,
+    names.placeholder,
+    names.alt,
+  ]
     .map(name => `[${name}]`)
     .join(",");
   const selector = [builtInSelector, ...extensions.map(extension => extension.selector)].join(",");

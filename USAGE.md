@@ -1816,7 +1816,9 @@ translator.setLanguage("fi"); // Updates the inserted card through the body bind
 
 - `data-i18n` always assigns `textContent`.
 - `data-i18n-attrs` applies the same key to comma- or whitespace-separated allowlisted attributes
-  in addition to content.
+  in addition to content. Without a non-empty `data-i18n` key, the binding ignores the shared list
+  and emits an `invalid-dom-marker` warning if a DOM logger is configured. This also applies to
+  custom prefixes.
 - `data-i18n-title`, `data-i18n-aria-label`, `data-i18n-placeholder`, and `data-i18n-alt` support
   distinct keys and attribute-only elements. Explicit markers win over `data-i18n-attrs`.
 - The default shared-attribute allowlist is `title`, `aria-label`, `placeholder`, and `alt`.

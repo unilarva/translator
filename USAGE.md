@@ -17,6 +17,7 @@ updates. Package internals and contributor workflows are documented in
   - [Copying Between Translators](#copying-between-translators)
 - [Translation Lookup](#translation-lookup)
   - [Typed Keys](#typed-keys)
+  - [Catalog CLI](#catalog-cli)
 - [Languages](#languages)
   - [Browser Language Example](#browser-language-example)
 - [Loading Files](#loading-files)
@@ -621,8 +622,51 @@ snapshots the translator nor subscribes to changes, and it does not automaticall
 Only calls through that wrapper receive compile-time key checking. It does not infer required
 interpolation names, guarantee key existence or locale coverage, block JavaScript runtime keys, or
 constrain the translator's other methods, DOM markers, or rich-text APIs. `Translator` remains
-nongeneric and its existing string-key API remains available. No generated key tooling, dependency,
-new module, or package subpath is required.
+nongeneric and its existing string-key API remains available. No build step is required.
+
+### Catalog CLI
+
+Use the optional `unilarva-translator-catalog` command in Node.js when the application ships JSON
+catalogs and needs a typed key vocabulary or wants to catch locale drift before deployment. After
+installing `@unilarva/translator`, run it in the application directory:
+
+```sh
+npx unilarva-translator-catalog keys --reference en i18n/common.json i18n/extra.json > catalog-keys.d.ts
+npx unilarva-translator-catalog coverage --reference en --locale fi i18n/common.json i18n/extra.json
+```
+
+`keys` writes a `.d.ts`-ready `TranslationKey` union using only keys with a value in the exact
+reference locale. Import it as a type when creating a wrapper:
+
+```ts
+import { createTypedTranslate, Translator } from "@unilarva/translator";
+import type { TranslationKey } from "./catalog-keys.js";
+
+const translator = new Translator({ language: "en" });
+const translate = createTypedTranslate<TranslationKey>(translator);
+```
+
+Load catalogs as usual at runtime. Use `translator.translateKey()` for dynamically supplied keys
+or keys intentionally outside the reference locale. Regenerate the declaration when its input
+catalogs change.
+
+`coverage` writes JSON with `referenceLocale` and a `locales` array. Each row has a `locale`,
+`missingKeys` (reference keys absent in that locale), and `extraKeys` (its keys absent in the
+reference). It reports each non-reference locale with at least one translation. Repeat `--locale`
+to also report expected locales with no entries. Gaps and extras do not fail the command;
+applications can apply their own coverage policy to the JSON.
+
+Both commands accept one or more local JSON files with the usual `translator-i18n` envelope and
+merge `multilingual-data` and `language-data` using runtime import rules. Language tags are
+canonicalized; locales and keys are sorted by string code units. Coverage counts exact stored
+values, including empty strings and string arrays that join to empty text. It does not consult the
+language registry or fallback chains, compare translation text, or inspect source code, DOM markers,
+or remote catalogs.
+
+Invalid arguments or tags, unreadable files, invalid JSON or translation data, and a reference
+locale with no translations cause a nonzero exit with a diagnostic on stderr and no artifact on
+stdout. The command does not create or update files itself. When replacing an existing artifact,
+redirect to a temporary file and move it into place only on success to avoid truncating it on error.
 
 ## Languages
 

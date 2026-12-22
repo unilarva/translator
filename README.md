@@ -57,7 +57,8 @@ servers, workers, and command-line tools; browser integration is isolated in
   exports map, and a side-effect-free package support modern bundlers and tree shaking.
 - **Opt-in typed keys.** [`createTypedTranslate()`](./USAGE.md#typed-keys) checks a wrapper's keys
   against a literal key-first catalog or explicit string union, without changing runtime imports
-  or the dynamic `Translator` API.
+  or the dynamic `Translator` API. The optional [catalog CLI](./USAGE.md#catalog-cli) generates
+  a key union and reports locale gaps from local JSON bundles before deployment.
 
 > **Pre-1.0 status:** Public APIs and bundle contracts can change between minor releases. Pin the
 > version and review the [changelog](./CHANGELOG.md) before upgrading.
@@ -257,8 +258,8 @@ The package is intended for applications that want a compact runtime translator,
 runtime, and prefer to keep rendering and URL policy under application control. It is particularly
 suited to shared browser/server translation code and framework-free or custom-UI applications.
 
-It does not provide ICU MessageFormat, catalog extraction or compilation, generated key types,
-plural message compilation, or framework-specific components. `selectPlural()` returns a native
+It does not provide ICU MessageFormat, source key extraction, message compilation, or
+framework-specific components. `selectPlural()` returns a native
 `Intl` category, not a translated phrase; applications own message selection. Relative-time formatting
 requires an explicit value and unit, not dates or automatic clock updates. See
 [locale formatting](./USAGE.md#locale-formatting) for both helpers and their contracts.

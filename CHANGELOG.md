@@ -20,6 +20,9 @@
   without changing which language the choice selects. Formatters can return `{ text, lang, dir }`
   to describe localized labels. Existing string formatters still work unchanged. TypeScript code
   that calls a formatter read from a control's options must now handle both return forms.
+- Add the optional Node command `unilarva-translator-catalog` to generate a deterministic
+  `TranslationKey` declaration and report missing or extra locale keys across local JSON bundles.
+  Coverage gaps are informational; existing imports and runtime behavior are unchanged.
 
 ## 0.5.0 - 2026-10-27
 

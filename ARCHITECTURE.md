@@ -7,6 +7,7 @@ This document is for package maintainers. Consumer setup and behavior belong in
 
 - [Design Goals](#design-goals)
 - [Public Boundaries](#public-boundaries)
+- [Catalog CLI](#catalog-cli)
 - [Source Modules](#source-modules)
   - [`src/types.ts`](#srctypests)
   - [`src/translator.ts`](#srctranslatorts)
@@ -43,7 +44,6 @@ This document is for package maintainers. Consumer setup and behavior belong in
 - [Adding Or Changing Features](#adding-or-changing-features)
 - [Future Enhancements](#future-enhancements)
   - [Inserted Markup Observation](#inserted-markup-observation)
-  - [JSON-To-Key Declaration Generation](#json-to-key-declaration-generation)
   - [Stable Reactive Snapshots](#stable-reactive-snapshots)
   - [One Framework Adapter](#one-framework-adapter)
   - [Compiled Plural And Select Messages](#compiled-plural-and-select-messages)
@@ -88,6 +88,21 @@ checking strict rather than hiding missing Intl types with `any`, `skipLibCheck`
 
 The `exports` map is the package boundary. Source files and individual generated `dist/` modules
 are internal even when their JavaScript happens to be present in the tarball.
+
+## Catalog CLI
+
+The opt-in npm executable `unilarva-translator-catalog` is a separate Node script in
+`scripts/translator-catalog.mjs`. It depends on built core ESM, never the other way around. Keep Node
+APIs, file I/O, and artifact formatting in the script; do not add them to either library entry.
+
+The script imports decoded bundle envelopes into a fresh `Translator` using merge mode and ignoring
+the language registry. It rejects translation import issues instead of generating an artifact from a
+partially valid snapshot. Derive exact locale key sets from `getTranslationData()` rather than
+duplicating the bundle parser or calling fallback-aware lookup. The explicitly chosen reference
+locale defines both the declaration and coverage baseline. Sort with the default string ordering,
+emit escaped TypeScript string literals, and omit source paths and values from artifacts. Coverage
+policy, filesystem output, and deployment integration are consumer-owned. See the
+[consumer contract](./USAGE.md#catalog-cli).
 
 ## Source Modules
 
@@ -695,7 +710,8 @@ Tests use Node's test runner through `tsx` and Happy DOM for browser-shaped beha
 - `tests/release.test.ts`: release metadata, CI configuration, publisher isolation, and exact-candidate
   verification failure scenarios.
 - `scripts/test-dist.mjs`: built ESM smoke test, actual packed-file inspection, clean-tarball
-  installation, runtime export-boundary checks, and strict core/DOM consumer typechecks. The core
+  installation, catalog CLI checks and generated-key typechecking, runtime export-boundary checks,
+  and strict core/DOM consumer typechecks. The core
   fixture uses `ES2023` and `types: []`, with neither DOM nor Node ambient declarations. Also verify
   the narrower `ES2022` plus `ES2023.Intl` consumer configuration. Compare parts to their native
   operation, and cover fresh mutable ownership, defaults, strict inputs, locale overrides, shared
@@ -902,13 +918,6 @@ and error reporting without changing synchronous explicit updates. Renderer-crea
 suppression still needs explicit updates. Verify scheduling and feedback prevention in real browsers;
 do not conflate insertion observation with catalog or lookup-policy changes.
 
-### JSON-To-Key Declaration Generation
-
-Begin, if needed, with deterministic key-declaration generation from JSON bundles in separate tooling.
-Preserve dynamic string keys and runtime validation; generated vocabulary does not prove downloaded
-catalog validity or locale coverage. Specify accepted bundle inputs, key selection across files,
-output, and errors. This needs a tooling contract, not a core runtime API change or source extraction.
-
 ### Stable Reactive Snapshots
 
 Select a target framework and SSR use case before designing a lightweight stable snapshot and a new
@@ -939,8 +948,8 @@ or ordinary interpolation would instead require a documented compatibility chang
 
 ### Source Key Extraction
 
-Treat extraction as a separate tooling project, not an extension of JSON-to-key declaration
-generation. Choose supported source languages and templates, AST tooling, key-discovery rules, and
+Treat extraction as a separate tooling project, not an extension of the JSON catalog CLI.
+Choose supported source languages and templates, AST tooling, key-discovery rules, and
 dynamic-key policy first. Scope and maintenance cost depend on those choices. Do not add extraction
 dependencies or assumptions to the runtime translator.
 
@@ -966,8 +975,8 @@ TypeScript emits ESM and declarations from `src/` into `dist/`. Generated output
 and rebuilt by the package lifecycle. The exact published root-file allowlist is `package.json`,
 `README.md`, `USAGE.md`, `ARCHITECTURE.md`, `CHANGELOG.md`, and `LICENSE`. The adaptive README logo
 at `assets/icons/unilarva-translator-logo-adaptive.svg` is also published; other icon assets and
-their source-only README are excluded. Only the explicitly
-allowlisted emitted JavaScript modules and declarations may appear under `dist/`; source maps,
+their source-only README are excluded. The catalog executable is the only published script. Only
+explicitly allowlisted emitted JavaScript modules and declarations may appear under `dist/`; source maps,
 additional guides, configuration, and source files are not published. `scripts/packed-files.mjs`
 owns the file-list assertion shared by focused tests and the actual tarball gate.
 

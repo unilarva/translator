@@ -25,6 +25,9 @@ export const publishedAssetFiles = Object.freeze([
   "assets/icons/unilarva-translator-logo-adaptive.svg",
 ]);
 
+/** The only executable shipped with the package. */
+export const publishedCatalogCommand = "scripts/translator-catalog.mjs";
+
 const modules = [
   "index",
   "dom",
@@ -43,6 +46,7 @@ const modules = [
 const allowedFiles = new Set([
   ...publishedRootFiles,
   ...publishedAssetFiles,
+  publishedCatalogCommand,
   ...modules.flatMap(name => [`dist/${name}.js`, `dist/${name}.d.ts`]),
 ]);
 
@@ -51,6 +55,7 @@ export function assertPublishedFiles(paths) {
   for (const required of [
     ...publishedRootFiles,
     ...publishedAssetFiles,
+    publishedCatalogCommand,
     "dist/index.js",
     "dist/index.d.ts",
     "dist/dom.js",

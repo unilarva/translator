@@ -17,13 +17,13 @@ import { Window } from "happy-dom";
 import { tsImport } from "tsx/esm/api";
 import type { Translator } from "../src/index.ts";
 
-const { assertPublishedFiles, publishedRootFiles, publishedAssetFiles } = (await import(
-  new URL("../scripts/packed-files.mjs", import.meta.url).href
-)) as {
-  assertPublishedFiles(paths: readonly string[]): void;
-  publishedRootFiles: readonly string[];
-  publishedAssetFiles: readonly string[];
-};
+const { assertPublishedFiles, publishedRootFiles, publishedAssetFiles, publishedCatalogCommand } =
+  (await import(new URL("../scripts/packed-files.mjs", import.meta.url).href)) as {
+    assertPublishedFiles(paths: readonly string[]): void;
+    publishedRootFiles: readonly string[];
+    publishedAssetFiles: readonly string[];
+    publishedCatalogCommand: string;
+  };
 
 test("authored modules retain module documentation and SPDX headers", async () => {
   for (const directory of ["src", "scripts", "tests"]) {
@@ -63,11 +63,12 @@ test("both SVG logos retain SPDX headers", async () => {
   }
 });
 
-test("package exposes only the core and DOM public entry points", async () => {
+test("package exposes only the core and DOM import entries and one executable", async () => {
   const manifest = JSON.parse(
     await readFile(new URL("../package.json", import.meta.url), "utf8"),
   ) as {
     dependencies?: Record<string, string>;
+    bin: Record<string, string>;
     exports: Record<string, unknown>;
     files: string[];
     license: string;
@@ -75,6 +76,7 @@ test("package exposes only the core and DOM public entry points", async () => {
   };
 
   assert.deepEqual(Object.keys(manifest.exports), [".", "./dom", "./package.json"]);
+  assert.deepEqual(manifest.bin, { "unilarva-translator-catalog": publishedCatalogCommand });
   assert.equal(manifest.dependencies, undefined);
   assert.equal(manifest.license, "Apache-2.0");
   assert.equal(manifest.sideEffects, false);
@@ -82,10 +84,11 @@ test("package exposes only the core and DOM public entry points", async () => {
     "dist",
     ...publishedRootFiles.filter(file => file !== "package.json"),
     ...publishedAssetFiles,
+    publishedCatalogCommand,
   ]);
 });
 
-test("published file gate accepts only exact root and asset allowlists and controlled dist paths", () => {
+test("published file gate accepts only allowlisted files and controlled dist paths", () => {
   assert.deepEqual(publishedRootFiles, [
     "package.json",
     "README.md",
@@ -98,14 +101,15 @@ test("published file gate accepts only exact root and asset allowlists and contr
   const paths = [
     ...publishedRootFiles,
     ...publishedAssetFiles,
+    publishedCatalogCommand,
     "dist/index.js",
     "dist/index.d.ts",
     "dist/dom.js",
     "dist/dom.d.ts",
-    "dist/translator.js",
-    "dist/types.d.ts",
   ];
-  assert.doesNotThrow(() => assertPublishedFiles(paths));
+  assert.doesNotThrow(() =>
+    assertPublishedFiles([...paths, "dist/translator.js", "dist/types.d.ts"]),
+  );
   for (const unexpected of [
     "MIGRATION.md",
     "RELEASE_translator.md",
@@ -116,6 +120,7 @@ test("published file gate accepts only exact root and asset allowlists and contr
     "dist/private.js",
     "dist/nested/index.js",
     "src/index.ts",
+    "scripts/test-dist.mjs",
     "assets/icons/README.md",
     "assets/icons/.npmignore",
     "assets/icons/unilarva-translator-logo.svg",
@@ -124,7 +129,7 @@ test("published file gate accepts only exact root and asset allowlists and contr
       message: `Unexpected published file: ${unexpected}`,
     });
   }
-  for (const required of paths.slice(0, 11)) {
+  for (const required of paths) {
     assert.throws(() => assertPublishedFiles(paths.filter(path => path !== required)), {
       message: `Missing published file: ${required}`,
     });

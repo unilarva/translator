@@ -1650,11 +1650,12 @@ selectBinding.dispose();
 ```
 
 Population defaults to `true`. The binding owns all options and updates them from the registry.
-If the ordered list of language tags is unchanged, it updates labels in place. Labels use
-`nativeName`, then the canonical code. Set `label: "code"` to always show codes, or supply a
-formatter callback. Each option receives its canonical tag as its value. Consumer code owns the
-surrounding label, styles, persistence, browser-language detection, URLs, and which entries it adds
-to the registry.
+If the ordered list of language tags is unchanged, it updates labels in place. Registry changes and
+`update()` remove any native `label` attribute on generated options, including the temporary option,
+so the browser uses the generated text. Labels use `nativeName`, then the canonical code. To override
+that text, set `label: "code"` or supply a formatter callback instead of editing the option's `label`
+attribute. Each option receives its canonical tag as its value. Consumer code owns the surrounding
+label, styles, persistence, browser-language detection, URLs, and which entries it adds to the registry.
 
 For uppercase UI codes such as `EN`, `FI`, and `SV`, opt in with a formatter:
 

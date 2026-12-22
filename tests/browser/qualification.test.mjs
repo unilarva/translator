@@ -156,6 +156,33 @@ for (const name of process.env.TRANSLATOR_BROWSER_ENGINES.split(",")) {
       }
     });
 
+    await t.test(
+      "native select labels stay current when generated options are reused",
+      async () => {
+        const page = await browser.newPage();
+        try {
+          await openFixture(page);
+          const refreshed = await page.evaluate(async () => {
+            const { bindLanguageSelect } = await import("@unilarva/translator/dom");
+            const { root, translator } = window.fixture;
+            const select = document.createElement("select");
+            root.append(select);
+            bindLanguageSelect(translator, select);
+            const option = select.querySelector('option[value="fi"]');
+            option.label = "Stale label";
+            translator.addLanguage({ code: "fi", nativeName: "Suomen kieli" });
+            return {
+              sameOption: select.querySelector('option[value="fi"]') === option,
+              label: option.label,
+            };
+          });
+          assert.deepEqual(refreshed, { sameOption: true, label: "Suomen kieli" });
+        } finally {
+          await page.close();
+        }
+      },
+    );
+
     await t.test("missing native range preserves the marker and reports a TypeError", async () => {
       const page = await browser.newPage();
       try {

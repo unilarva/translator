@@ -40,7 +40,10 @@ export interface TranslatorLanguageSelectOptions {
    * to true; false preserves consumer-owned options and their labels.
    */
   populate?: boolean;
-  /** Generated option label form or formatter. Defaults to native name, then code. */
+  /**
+   * Generated option label form or formatter. Defaults to native name, then code.
+   * Refreshes clear the native `label` attribute on generated options.
+   */
   label?: LanguageLabelStrategy;
 }
 
@@ -269,6 +272,14 @@ function startLanguageControl(
 }
 
 /**
+ * Refreshes a reused generated option. The native `label` attribute can override its text.
+ */
+function refreshOptionLabel(option: HTMLOptionElement, label: ResolvedLanguageLabel): void {
+  option.removeAttribute("label");
+  renderLanguageLabel(option, label);
+}
+
+/**
  * Binds a native single-select control to active-language and registry changes.
  * Populates registry options by default and synchronizes selection immediately.
  * With population enabled, an unregistered active language gets a temporary option
@@ -323,7 +334,7 @@ export function bindLanguageSelect(
       temporaryOption = option;
       selectedIndex = option.index;
     } else if (refresh && temporaryOption) {
-      renderLanguageLabel(temporaryOption, languageLabel({ code: active }, options.label));
+      refreshOptionLabel(temporaryOption, languageLabel({ code: active }, options.label));
     }
     if (select.selectedIndex !== selectedIndex) select.selectedIndex = selectedIndex;
   };
@@ -337,7 +348,7 @@ export function bindLanguageSelect(
     }));
     if (hasSameChoices(select, generatedOptions, entries, "value", temporaryOption)) {
       generatedOptions.forEach((option, index) =>
-        renderLanguageLabel(option, entries[index]!.label),
+        refreshOptionLabel(option, entries[index]!.label),
       );
       return;
     }

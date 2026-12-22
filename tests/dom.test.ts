@@ -1040,12 +1040,16 @@ test("formats temporary select options across active-language and registry chang
   assert.equal(select.value, "pt-BR");
   translator.removeLanguage("pt-BR");
   assert.deepEqual(labels.at(-1), { code: "pt-BR" });
+  const temporaryOption = select.selectedOptions[0]!;
+  temporaryOption.setAttribute("label", "Stale label");
   binding.update();
   assert.deepEqual(
     [...select.options].map(option => option.value),
     ["en", "pt-BR"],
   );
-  assert.equal(select.selectedOptions[0]!.textContent, "PT-BR");
+  assert.equal(select.selectedOptions[0], temporaryOption);
+  assert.equal(temporaryOption.textContent, "PT-BR");
+  assert.equal(temporaryOption.hasAttribute("label"), false);
   binding.dispose();
   translator.setLanguage("en");
   assert.equal(select.value, "pt-BR");
@@ -1115,7 +1119,9 @@ test("releases both controls after formatter failure without reverting rendered 
 test("supports consumer-owned select options when population is disabled", () => {
   const { window, translator } = createFixture();
   const select = window.document.createElement("select");
-  select.innerHTML = '<option value="">Choose</option><option value="fi">Finnish</option>';
+  select.innerHTML =
+    '<option value="">Choose</option><option value="fi" label="Suomi">Finnish</option>';
+  const originalMarkup = select.innerHTML;
   window.document.body.append(select);
 
   const binding = bindLanguageSelect(translator, select as unknown as HTMLSelectElement, {
@@ -1125,7 +1131,8 @@ test("supports consumer-owned select options when population is disabled", () =>
   translator.setLanguage("fi");
   assert.equal(select.value, "fi");
   translator.addLanguage({ code: "pt", nativeName: "Português" });
-  assert.equal(select.options.length, 2);
+  binding.update();
+  assert.equal(select.innerHTML, originalMarkup);
 
   binding.dispose();
   assert.throws(
@@ -1316,9 +1323,11 @@ test("refreshes native labels and direction without replacing choices or moving 
   assert.equal(option.dir, "auto");
   assert.equal(button.dir, "auto");
 
+  option.setAttribute("label", "Stale label");
   translator.addLanguage({ code: "ar", nativeName: "العربية (العربية)", direction: "rtl" });
   assert.equal(select.options[1], option);
   assert.equal(option.textContent, "العربية (العربية)");
+  assert.equal(option.hasAttribute("label"), false);
   assert.equal(option.dir, "rtl");
   assert.equal(details.querySelector('[data-i18n-language="ar"]'), button);
   assert.equal(button.textContent, option.textContent);

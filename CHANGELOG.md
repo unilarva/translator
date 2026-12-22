@@ -22,7 +22,9 @@
   to describe localized labels. Existing string formatters still work unchanged. TypeScript code
   that calls a formatter read from a control's options must now handle both return forms. Rebinding
   a details control preserves its authored summary direction without locking the label to the
-  previous language's rendered direction.
+  previous language's rendered direction. Refreshed generated select options still discard direct
+  edits to the native `label` attribute. Use the binding's `label` formatter or `populate: false`
+  for custom labels.
 - Add the optional Node command `unilarva-translator-catalog` to generate a deterministic
   `TranslationKey` declaration and report missing or extra locale keys across local JSON bundles.
   Both commands require UTF-8, accept a leading BOM, and reject malformed bytes without emitting an

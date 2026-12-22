@@ -1340,6 +1340,56 @@ test("refreshes native labels and direction without replacing choices or moving 
   detailsBinding.dispose();
 });
 
+test("rebinding a details summary does not adopt its previously rendered direction", () => {
+  const { window, translator } = createFixture();
+  translator.addLanguage({ code: "en", nativeName: "English", direction: "ltr" });
+  translator.addLanguage({ code: "ar", nativeName: "العربية", direction: "rtl" });
+  const details = window.document.createElement("details") as unknown as HTMLDetailsElement;
+  details.innerHTML =
+    "<summary><span data-i18n-language-current></span></summary><div data-i18n-language-options></div>";
+  const current = details.querySelector("span")!;
+
+  const firstBinding = bindLanguageDetails(translator, details);
+  assert.equal(current.dir, "ltr");
+  firstBinding.dispose();
+  assert.equal(current.dir, "ltr");
+
+  const secondBinding = bindLanguageDetails(translator, details);
+  translator.setLanguage("ar");
+  assert.equal(current.textContent, "العربية");
+  assert.equal(current.dir, "rtl");
+  secondBinding.dispose();
+
+  const codeBinding = bindLanguageDetails(translator, details, { currentLabel: "code" });
+  assert.equal(current.textContent, "ar");
+  assert.equal(current.hasAttribute("dir"), false);
+  codeBinding.dispose();
+});
+
+test("rebinding a details summary preserves authored direction and edits made between bindings", () => {
+  const { window, translator } = createFixture();
+  translator.addLanguage({ code: "ar", nativeName: "العربية", direction: "rtl" });
+  const details = window.document.createElement("details") as unknown as HTMLDetailsElement;
+  details.innerHTML = `<summary><span dir="rtl" data-i18n-language-current></span></summary>
+    <div data-i18n-language-options></div>`;
+  const current = details.querySelector("span")!;
+  const firstBinding = bindLanguageDetails(translator, details, {
+    currentLabel: () => ({ text: "English", dir: "ltr" }),
+  });
+  firstBinding.dispose();
+  assert.equal(current.dir, "ltr");
+
+  const secondBinding = bindLanguageDetails(translator, details);
+  assert.equal(current.dir, "rtl");
+  secondBinding.dispose();
+
+  current.dir = "auto";
+  const thirdBinding = bindLanguageDetails(translator, details);
+  translator.setLanguage("ar");
+  assert.equal(current.dir, "auto");
+  thirdBinding.dispose();
+});
+
 test("custom label metadata describes the text without changing activation or caller-owned choices", () => {
   const { window, translator } = createFixture();
   const select = window.document.createElement("select");

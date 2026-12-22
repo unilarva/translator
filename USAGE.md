@@ -1803,7 +1803,10 @@ canonicalized. `dir` can be `"ltr"`, `"rtl"`, or `"auto"`; omit it to use ordina
 behavior. Text is never interpreted as HTML. The details options `choiceLabel` and `currentLabel`
 accept the same format. On the current-label marker, an authored `dir` takes precedence over the
 built-in direction; an explicit formatter `dir` can override it until the formatter stops supplying
-one. Labels and metadata on consumer-owned choices (`populate: false`) are not changed.
+one. Disposing a details binding leaves the rendered label intact. Rebinding the same marker
+does not treat its previous rendered direction as authored. If you change or remove `dir` between
+bindings, the new binding uses that edit instead. Labels and metadata on consumer-owned choices
+(`populate: false`) are not changed.
 Generated choice formatters run on initialization and registry or manual refresh. If their output
 depends on other application state, call `update()` after that state changes.
 

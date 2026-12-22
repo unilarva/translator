@@ -160,6 +160,12 @@ function normalizeChoiceLanguage(language: string, logger: TranslatorLogger | nu
 
 type ResolvedLanguageLabel = { text: string; lang: string; dir?: string };
 
+/** Remembers which summary directions came from a binding when a marker is reused. */
+const currentLabelDirections = new WeakMap<
+  HTMLElement,
+  { authored: string | null; rendered: string }
+>();
+
 /** Resolves a plain-text label before updating the DOM. */
 function languageLabel(
   language: Readonly<LanguageInfo>,
@@ -406,6 +412,8 @@ function createLanguageAttributeNames(prefix?: string): {
  * updates refresh labels in place when the choice list is unchanged. DOM mutations are not observed.
  * An unregistered active summary uses the same label strategy with only `{ code }`
  * metadata, falling back to its code unless a custom formatter is supplied.
+ * Rebinding the same current-label marker preserves its authored `dir` rather than adopting
+ * the previous binding's rendered direction. A change to `dir` between bindings is respected.
  *
  * @param translator - Translator supplying language state and registry metadata.
  * @param details - Native HTML details element, including one from another window.
@@ -460,8 +468,12 @@ export function bindLanguageDetails(
   }
   const populate = options.populate ?? true;
   const hideCurrent = options.hideCurrent ?? false;
-  const authoredDirection = current.getAttribute("dir");
-  let managedCurrentDirection = false;
+  const currentDirection = current.getAttribute("dir");
+  const previousDirection = currentLabelDirections.get(current);
+  const retainedDirection =
+    previousDirection?.rendered === currentDirection ? previousDirection : undefined;
+  const authoredDirection = retainedDirection ? retainedDirection.authored : currentDirection;
+  let managedCurrentDirection = retainedDirection !== undefined;
   let generatedChoices: HTMLButtonElement[] = [];
 
   /** Reads focus from the control's document or shadow root rather than a global document. */
@@ -541,6 +553,8 @@ export function bindLanguageDetails(
       managedCurrentDirection ? authoredDirection : current.getAttribute("dir"),
     );
     managedCurrentDirection = label.dir !== undefined;
+    if (label.dir === undefined) currentLabelDirections.delete(current);
+    else currentLabelDirections.set(current, { authored: authoredDirection, rendered: label.dir });
     choices.querySelectorAll<HTMLElement>(names.choiceSelector).forEach(choice => {
       const language = choiceLanguage(choice);
       if (!language) return;

@@ -626,6 +626,10 @@ names use registered direction or HTML's `auto`; plain string formatters keep th
 do not supply direction. A structured result can specify metadata, including on the temporary
 option and the current summary marker. Only the marker's label is touched, not the summary or the
 surrounding layout; the marker can retain an authored `dir`.
+Keep the authored and last rendered direction in a private `WeakMap` keyed by the current-label
+marker while it has a managed direction. Disposal leaves the DOM intact, so a new binding recovers
+the authored direction only when the attribute still matches the previous render. This avoids
+mistaking generated direction for a markup override without adding an observer or a DOM marker.
 
 Details markers use the same validated `attributePrefix` convention as ordinary DOM translation
 markers, producing `data-PREFIX-language-current`, `data-PREFIX-language-options`, and

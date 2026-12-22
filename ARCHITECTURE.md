@@ -889,6 +889,8 @@ npm run test:browser:docker:webkit              # WebKit without host browser li
 ```
 
 The runner builds and packs the package, then installs the tarball offline in a temporary consumer.
+It accepts both array and package-keyed `npm pack --json` output and requires exactly one tarball for
+this package.
 Pass `--tarball /path/to/candidate.tgz` after `--` to test an existing candidate instead. GitHub CI's
 `exact-pack` job tests that same tarball before uploading it. Docker derives the matching Noble image
 tag from the installed Playwright version and runs without networking. The browser resolves the

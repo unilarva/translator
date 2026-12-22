@@ -2,7 +2,7 @@
 // SPDX-License-Identifier: Apache-2.0
 
 /**
- * Package-private tests for standalone CI and checksum-verified release artifacts.
+ * Package-private tests for packed smoke tooling, standalone CI and verified release artifacts.
  * @packageDocumentation
  * @module release.test
  * @author Lari Natri
@@ -15,9 +15,48 @@ import { mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from "nod
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import test from "node:test";
+import { fileURLToPath } from "node:url";
 
 const github = readFileSync(new URL("../.github/workflows/release.yml", import.meta.url), "utf8");
 const gitlab = readFileSync(new URL("../.gitlab-ci.yml", import.meta.url), "utf8");
+
+test("the browser smoke runner self-packs exactly one translator tarball", () => {
+  const temporary = mkdtempSync(join(tmpdir(), "translator-browser-pack-test-"));
+  try {
+    const runner = fileURLToPath(new URL("../scripts/test-browser.mjs", import.meta.url));
+    const npm = join(temporary, "npm.mjs");
+    const candidate = { name: "@unilarva/translator", filename: "translator.tgz" };
+    // Stop at install so this exercises the real runner without an npm or browser dependency.
+    writeFileSync(
+      npm,
+      `import { basename } from "node:path";
+       const [command] = process.argv.slice(2);
+       if (command === "pack") console.log(process.env.PACK_RESULT);
+       if (command === "install") {
+         console.log("install " + basename(process.argv.at(-1)));
+         process.exit(1);
+       }`,
+    );
+    for (const [label, packed, expected] of [
+      ["workspace object", { [candidate.name]: candidate }, true],
+      ["array", [candidate], true],
+      ["no candidates", {}, false],
+      ["multiple candidates", [candidate, candidate], false],
+      ["wrong package", [{ ...candidate, name: "@other/package" }], false],
+      ["missing filename", [{ name: candidate.name }], false],
+    ] as const) {
+      const result = spawnSync(process.execPath, [runner, "chromium"], {
+        encoding: "utf8",
+        env: { ...process.env, npm_execpath: npm, PACK_RESULT: JSON.stringify(packed) },
+      });
+      assert.ifError(result.error);
+      assert.equal(result.stdout.trim(), expected ? `install ${candidate.filename}` : "", label);
+      if (!expected) assert.match(result.stderr, /npm pack must produce one tarball for/, label);
+    }
+  } finally {
+    rmSync(temporary, { recursive: true, force: true });
+  }
+});
 
 test("release publishers are isolated, tokenless, and mutually opt-in", () => {
   const githubPublish = github.split("\n  publish:\n")[1]!;

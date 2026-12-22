@@ -43,7 +43,7 @@ try {
   if (!tarball) {
     npm(["run", "build"], packageDir);
     // This is an independent gate. A CI candidate has already run prepack validation.
-    const [{ filename }] = JSON.parse(
+    const packed = JSON.parse(
       npm(
         [
           "pack",
@@ -57,7 +57,19 @@ try {
         ["ignore", "pipe", "inherit"],
       ),
     );
-    tarball = join(temporary, filename);
+    // npm may return an array or an object keyed by package name in a workspace.
+    const candidates = Array.isArray(packed) ? packed : Object.values(packed ?? {});
+    const [candidate] = candidates;
+    const { name } = JSON.parse(readFileSync(join(packageDir, "package.json"), "utf8"));
+    if (
+      candidates.length !== 1 ||
+      candidate?.name !== name ||
+      typeof candidate.filename !== "string" ||
+      !candidate.filename
+    ) {
+      throw new Error(`npm pack must produce one tarball for ${name}`);
+    }
+    tarball = join(temporary, candidate.filename);
   }
 
   const consumer = join(temporary, "consumer");

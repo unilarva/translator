@@ -273,11 +273,12 @@ Import modes are explicit:
   absent from the bundle remain.
 - `replace-all` clears all existing keys before importing the bundle.
 
-Destructive imports are guarded separately from ordinary validation. An issue-bearing
-`replace-keys` import is not applied. An issue-bearing `replace-all` import is not applied when the
-translator already contains translations; it may import its valid subset when the store was empty,
-because no existing data can be lost. Rejected imports include a `destructive-import-aborted` issue
-and report zero imported keys and values.
+Once the bundle envelope passes validation, an issue-bearing `replace-keys` import is not applied.
+An issue-bearing `replace-all` import is not applied when the translator already contains
+translations; it may import its valid subset when the store was empty, because no existing data can
+be lost. These guards and the registry replacement guard below add a `destructive-import-aborted`
+issue after the underlying issues and report zero counts. The same rules apply to getters that throw
+after envelope validation. An invalid or unreadable envelope reports only `invalid-root`.
 
 For example, importing `multilingual-data` containing `{ greeting: { fi: "Terve" } }` over data
 containing `{ greeting: { en: "Hello", fi: "Hei" } }` keeps English in `merge` mode and removes

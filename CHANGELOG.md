@@ -7,9 +7,10 @@
   The shared attribute list is still ignored.
 - If a getter throws while `importTranslations()` reads an in-memory bundle, the method now returns
   a validation issue with zero imported counts instead of throwing. It leaves the catalog and
-  language registry unchanged in every mode. Callers that caught these exceptions should check
-  `report.issues` instead. Parsed JSON and getters that return valid data still work. In a custom
-  file loader response, a getter that throws during import still rejects the batch.
+  language registry unchanged in every mode. When the usual replacement guards apply, it appends
+  `destructive-import-aborted` after the underlying issue. Callers that caught these exceptions
+  should check `report.issues` instead. Parsed JSON and getters that return valid data still work.
+  A throwing getter in a custom file loader response still rejects the batch with the original error.
 - **DOM observer behavior:** Refreshes no longer replace already-matching plain text from
   `intlDomExtension()` or rewrite unchanged opt-in `<html lang>` and `<html dir>` attributes.
   Same-looking child markup is still replaced with text, and matching custom extensions still run.

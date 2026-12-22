@@ -522,9 +522,11 @@ input support so parsed JSON receives real validation rather than a type asserti
 Bundle reads that can invoke getters are guarded during staging, not during options validation or
 commit. Report a read failure using the existing issue code for that part of the schema; for
 `Object.entries()` the containing record is the narrowest known path. Direct imports discard staged
-data and report zero counts on a read failure, even in merge mode. Do not blanket-catch unexpected
-importer errors or attempt to undo getter side effects. Preserve catalog property order without
-evaluating unknown namespace values or ignored registry data.
+data and report zero counts on a read failure, even in merge mode. Once the envelope is validated,
+read failures and ordinary issues share the destructive-mode guard. Invalid or unreadable envelopes
+bypass that guard. The file loader instead rethrows the original read error and discards the batch.
+Do not blanket-catch unexpected importer errors or attempt to undo getter side effects. Preserve
+catalog property order without evaluating unknown namespace values or ignored registry data.
 
 ### Lookup
 

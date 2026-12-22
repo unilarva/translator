@@ -1021,7 +1021,19 @@ test("throwing bundle getters return a report without committing staged changes"
   const fail = (): never => {
     throw new Error("catalog getter failed");
   };
-  const stagedCatalog = { kept: { en: "Changed" }, added: { en: "Added" } };
+  const partiallyReadableBundle = {
+    "translator-i18n": {
+      languages: { fi: { nativeName: "Suomi" } },
+      "language-data": { en: { earlier: "Earlier" } },
+      "multilingual-data": {
+        kept: { en: "Changed" },
+        added: { en: "Added" },
+        get broken() {
+          return fail();
+        },
+      },
+    },
+  };
   const cases = [
     {
       data: {
@@ -1031,42 +1043,77 @@ test("throwing bundle getters return a report without committing staged changes"
       },
       path: "translator-i18n",
       code: "invalid-root",
+      hasLanguageRegistry: false,
+    },
+    {
+      data: partiallyReadableBundle,
+      path: "translator-i18n.multilingual-data",
+      code: "invalid-data-bundle",
+      hasLanguageRegistry: true,
     },
     {
       data: {
         "translator-i18n": {
-          languages: { fi: { nativeName: "Suomi" } },
-          "language-data": { en: { earlier: "Earlier" } },
-          "multilingual-data": {
-            ...stagedCatalog,
-            get broken() {
-              return fail();
-            },
+          get "multilingual-data"() {
+            return fail();
           },
         },
       },
       path: "translator-i18n.multilingual-data",
       code: "invalid-data-bundle",
+      hasLanguageRegistry: false,
     },
   ];
-  for (const { data, path, code } of cases) {
+  for (const { data, path, code, hasLanguageRegistry } of cases) {
     for (const options of [
-      { mode: "merge" },
-      { mode: "replace-keys" },
-      { mode: "replace-all" },
+      { mode: "merge", languageMode: "merge" },
+      { mode: "replace-keys", languageMode: "merge" },
+      { mode: "replace-all", languageMode: "merge" },
       { mode: "merge", languageMode: "replace" },
     ] as const) {
-      assert.deepEqual(translator.importTranslations(data, options), {
-        importedKeys: 0,
-        importedValues: 0,
-        importedLanguages: 0,
-        issues: [{ path, code, message: "Could not read translation bundle data." }],
+      const { importedKeys, importedValues, importedLanguages, issues } =
+        translator.importTranslations(data, options);
+      const destructive =
+        code !== "invalid-root" &&
+        (options.mode !== "merge" || (options.languageMode === "replace" && hasLanguageRegistry));
+      assert.deepEqual([importedKeys, importedValues, importedLanguages], [0, 0, 0]);
+      assert.deepEqual(issues[0], {
+        path,
+        code,
+        message: "Could not read translation bundle data.",
       });
+      assert.deepEqual(
+        issues.map(issue => issue.code),
+        destructive ? [code, "destructive-import-aborted"] : [code],
+      );
       assert.deepEqual(translator.getTranslationData(), catalog);
       assert.deepEqual(translator.getLanguages(), registry);
       assert.equal(notifications, 0);
     }
   }
+
+  const emptyTranslator = new Translator();
+  emptyTranslator.clearLanguages();
+  assert.deepEqual(
+    emptyTranslator.importTranslations(partiallyReadableBundle, {
+      mode: "replace-all",
+      languageMode: "replace",
+    }),
+    {
+      importedKeys: 0,
+      importedValues: 0,
+      importedLanguages: 0,
+      issues: [
+        {
+          path: "translator-i18n.multilingual-data",
+          code: "invalid-data-bundle",
+          message: "Could not read translation bundle data.",
+        },
+      ],
+    },
+  );
+  assert.equal(emptyTranslator.getTranslationData().size, 0);
+  assert.deepEqual(emptyTranslator.getLanguages(), []);
 });
 
 test("reports read failures inside translation values and language metadata", () => {

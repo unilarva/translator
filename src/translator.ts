@@ -161,9 +161,9 @@ function canonicalLanguageLookupChain(canonical: string): string[] {
   return chain;
 }
 
-/** Creates independent zeroed counters and an empty issue list for one import. */
-function freshReport(): TranslationImportReport {
-  return { importedKeys: 0, importedValues: 0, importedLanguages: 0, issues: [] };
+/** Creates a zero-count report, optionally retaining issues from staging. */
+function freshReport(issues: TranslationImportIssue[] = []): TranslationImportReport {
+  return { importedKeys: 0, importedValues: 0, importedLanguages: 0, issues };
 }
 
 /** Copies both map levels while preserving key and language insertion order. */
@@ -688,6 +688,8 @@ export class Translator {
    * replace-all on a nonempty catalog, or metadata replacement on a nonempty registry when
    * the bundle supplies languages. These blocked imports leave both stores unchanged.
    * A throwing getter in data the importer reads rejects the entire bundle in every mode.
+   * After envelope validation, read failures receive the same destructive-import marker as
+   * other validation issues when these guards apply.
    * Effective catalog/registry changes notify subscribers after both stores are committed.
    *
    * @param data - Untrusted bundle containing `translator-i18n` and at least one catalog property.
@@ -699,32 +701,47 @@ export class Translator {
     data: TranslationBundle | unknown,
     options: TranslationImportOptions = {},
   ): TranslationImportReport {
-    options = snapshotImportOptions(options);
+    return this.#importBundle(data, snapshotImportOptions(options), "report");
+  }
+
+  /** Validates the envelope and handles read failures according to the caller's import policy. */
+  #importBundle(
+    data: unknown,
+    options: TranslationImportOptions,
+    onReadError: "report" | "throw",
+  ): TranslationImportReport {
+    const report = freshReport();
+    // Undefined until the envelope is valid; envelope issues bypass the destructive guard.
+    let hasLanguageRegistry: boolean | undefined;
     try {
-      return this.#importBundle(data, options);
+      const root = unwrapTranslationData(data, report);
+      if (!root) {
+        this.#logImport(report);
+        return report;
+      }
+      hasLanguageRegistry = Object.prototype.hasOwnProperty.call(root, LANGUAGES_KEY);
+      return this.#importBundleContents(root, options, hasLanguageRegistry, report);
     } catch (error) {
       if (!(error instanceof BundleReadError)) throw error;
-      const report = freshReport();
-      report.issues.push(error.issue);
-      this.#logImport(report, options.mode);
-      return report;
+      if (onReadError === "throw") throw error.cause;
+      const destructive =
+        hasLanguageRegistry !== undefined &&
+        this.#isDestructiveImport(options, hasLanguageRegistry);
+      return this.#rejectImport([error.issue], options.mode, destructive);
     }
   }
 
-  /** Stages bundle data under validated options, then commits and notifies on success. */
-  #importBundle(data: unknown, options: TranslationImportOptions): TranslationImportReport {
+  /** Stages the validated envelope's contents, then commits and notifies on success. */
+  #importBundleContents(
+    root: Record<string, unknown>,
+    options: TranslationImportOptions,
+    hasLanguageRegistry: boolean,
+    report: TranslationImportReport,
+  ): TranslationImportReport {
     const mode = options.mode!;
     const languageMode = options.languageMode!;
-    const report = freshReport();
-    const root = unwrapTranslationData(data, report);
-    if (!root) {
-      this.#logImport(report);
-      return report;
-    }
-
     const incoming = new Map<string, Map<string, string>>();
     const incomingLanguages = new Map<string, LanguageInfo>();
-    const hasLanguageRegistry = Object.prototype.hasOwnProperty.call(root, LANGUAGES_KEY);
     const validKeys = new Set<string>();
     const normalizedLanguages = new Map<string, string | null>();
     const replacements = Object.entries(options.replacements ?? {})
@@ -912,26 +929,11 @@ export class Translator {
     }
     report.importedKeys = validKeys.size;
 
-    const destructiveImportBlocked =
-      report.issues.length > 0 &&
-      (mode === "replace-keys" ||
-        (mode === "replace-all" && this.#translations.size > 0) ||
-        (hasLanguageRegistry && languageMode === "replace" && this.#languages.size > 0));
-    if (destructiveImportBlocked) {
-      report.issues.push({
-        path: "",
-        code: "destructive-import-aborted",
-        message: `The ${mode} import was not applied because the bundle contains validation issues.`,
-      });
-      report.importedKeys = 0;
-      report.importedValues = 0;
-      report.importedLanguages = 0;
-      this.#logImport(report, mode);
-      return report;
-    }
-    if (validKeys.size === 0 && incomingLanguages.size === 0 && report.issues.length > 0) {
-      this.#logImport(report, mode);
-      return report;
+    if (report.issues.length > 0) {
+      const destructive = this.#isDestructiveImport(options, hasLanguageRegistry);
+      if (destructive || (validKeys.size === 0 && incomingLanguages.size === 0)) {
+        return this.#rejectImport(report.issues, mode, destructive);
+      }
     }
 
     const updates = new Map<string, Map<string, string> | null>();
@@ -970,6 +972,33 @@ export class Translator {
     // A catalog callback may already have notified the registry's final committed state.
     if (registryChanged && this.#languageRegistryRevision === registryRevision) {
       this.#emitLanguageRegistryChange();
+    }
+    this.#logImport(report, mode);
+    return report;
+  }
+
+  /** Identifies imports subject to the all-or-nothing destructive validation guard. */
+  #isDestructiveImport(options: TranslationImportOptions, hasLanguageRegistry: boolean): boolean {
+    return (
+      options.mode === "replace-keys" ||
+      (options.mode === "replace-all" && this.#translations.size > 0) ||
+      (hasLanguageRegistry && options.languageMode === "replace" && this.#languages.size > 0)
+    );
+  }
+
+  /** Reports a rejected import without counting any staged entries as accepted. */
+  #rejectImport(
+    issues: TranslationImportIssue[],
+    mode: TranslationImportOptions["mode"],
+    destructive: boolean,
+  ): TranslationImportReport {
+    const report = freshReport(issues);
+    if (destructive) {
+      report.issues.push({
+        path: "",
+        code: "destructive-import-aborted",
+        message: `The ${mode} import was not applied because the bundle contains validation issues.`,
+      });
     }
     this.#logImport(report, mode);
     return report;
@@ -1754,22 +1783,21 @@ export class Translator {
       const mode =
         index === 0 || importOptions.mode !== "replace-all" ? importOptions.mode : "merge";
       modes.push(mode);
-      try {
-        reports.push(
-          staged.#importBundle(data, {
+      // A custom json() can return live objects. Preserve batch rejection on read failure.
+      reports.push(
+        staged.#importBundle(
+          data,
+          {
             mode,
             languageMode:
               index === 0 || importOptions.languageMode !== "replace"
                 ? importOptions.languageMode
                 : "merge",
             replacements: importOptions.replacements,
-          }),
-        );
-      } catch (error) {
-        // A custom json() can return live objects. Preserve batch rejection on read failure.
-        if (error instanceof BundleReadError) throw error.cause;
-        throw error;
-      }
+          },
+          "throw",
+        ),
+      );
     });
     const registryChanged = !this.#sameLanguages(this.getLanguages(), staged.getLanguages());
     const catalogChanged =

@@ -15,6 +15,7 @@
  */
 
 import type { TranslatorDomExtension } from "./dom-binding.js";
+import { getDataAttributeBase } from "./dom-shared.js";
 import { parseRichTextWithAllowedTags, type RichTextNode } from "./rich-text.js";
 import type { Translator } from "./translator.js";
 import { observeCallbackResult } from "./logging.js";
@@ -113,11 +114,7 @@ export function richTextDomExtension(options: RichTextDomExtensionOptions): Tran
   ) {
     throw new TypeError("richTextDomExtension requires a renderer record");
   }
-  const prefix = options.attributePrefix ?? "i18n";
-  if (!/^[a-z][a-z0-9-]*$/i.test(prefix)) {
-    throw new Error("attributePrefix must contain only letters, digits, and hyphens");
-  }
-  const marker = `data-${prefix}-rich`;
+  const marker = `${getDataAttributeBase(options.attributePrefix)}-rich`;
   const renderers = { ...options.renderers };
   for (const [tag, renderer] of Object.entries(renderers)) {
     if (!/^[A-Za-z][A-Za-z0-9-]*$/.test(tag) || tag.trim() !== tag) {

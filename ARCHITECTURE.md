@@ -302,8 +302,10 @@ metadata by its raw attribute value, while still reacting to marker edits.
 
 ### `src/dom-shared.ts`
 
-Keeps the marker base validation and script/style content exclusion shared by ordinary bindings and
-language controls. Each owner defines its own marker names and rendering policy.
+Owns the default marker prefix, prefix validation, and `data-` base construction for the ordinary
+binding, language details, and both built-in extensions. Each owner keeps its own marker suffixes,
+selectors, and rendering policy. This module also shares the script/style content exclusion between
+the binding and language controls.
 
 ### `src/language-controls.ts`
 
@@ -319,13 +321,14 @@ Maps explicit formatting markers to core formatter calls and writes their result
 
 The existing `intlDomExtension()` owns five single-value kinds and corresponding number/currency/
 calendar-date/clock-time/weekday range pairs, plus datetime endpoint pairs with required time-zone.
-There is no single-datetime marker. Build selectors from the configured prefix for both
-start and end attributes, including orphan ends. Before writing, require exactly one single kind or
-one complete nonempty pair; reject partial pairs, mixed families and single/range conflicts.
-Options alone are not targets. Delegate to matching Translator methods and retain the native string
-byte-for-byte, without separators, parts rendering, generated spans or HTML. Attribute values are
-not catalog keys or interpolation values. Failures preserve old content and remain isolated from
-valid siblings through the existing extension error boundary.
+There is no single-datetime marker. The same marker list drives selector generation and selection,
+including both range endpoints so orphan ends are discovered. Selection requires exactly one single
+kind or one complete nonempty pair before format options are read; options alone are not targets.
+The family switch validates only that family's options after the shared reads and delegates to the
+matching Translator method. A single `textContent` write commits the native string unchanged, without
+separators, parts rendering, generated spans or HTML. Attribute values are not catalog keys or
+interpolation values. Failures preserve old content and remain isolated from valid siblings through
+the existing extension error boundary.
 
 Styles apply to singles and ranges. Calendar `date-style` accepts exact untrimmed, case-sensitive
 full/long/medium/short tokens and conflicts with `year` by presence, including empty attributes.

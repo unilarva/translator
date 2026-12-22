@@ -13,8 +13,38 @@ import test from "node:test";
 import { Window } from "happy-dom";
 
 import { Translator, type TranslatorLogEntry } from "../src/index.ts";
-import { bindLanguageDetails, bindLanguageSelect, bindTranslator } from "../src/dom.ts";
+import {
+  bindLanguageDetails,
+  bindLanguageSelect,
+  bindTranslator,
+  intlDomExtension,
+  richTextDomExtension,
+} from "../src/dom.ts";
 import { asElement, asParentNode } from "./dom-test-utils.ts";
+
+test("DOM marker owners preserve the prefix grammar and diagnostic", () => {
+  const window = new Window();
+  const translator = new Translator({ language: "en" });
+  const root = asParentNode(window.document.body);
+  const details = window.document.createElement("details") as unknown as HTMLDetailsElement;
+  for (const attributePrefix of ["", "2preview", "-preview", "pre_view", "preview suffix"]) {
+    const options = { attributePrefix };
+    const error = {
+      name: "Error",
+      message: "attributePrefix must contain only letters, digits, and hyphens",
+    };
+    assert.throws(() => bindTranslator(translator, root, options), error);
+    assert.throws(() => bindLanguageDetails(translator, details, options), error);
+    assert.throws(() => intlDomExtension(options), error);
+    assert.throws(() => richTextDomExtension({ ...options, renderers: {} }), error);
+  }
+  const options = { attributePrefix: "Preview-2" };
+  assert.ok(intlDomExtension(options).selector.startsWith("[data-Preview-2-number],"));
+  assert.equal(
+    richTextDomExtension({ ...options, renderers: {} }).selector,
+    "[data-Preview-2-rich]",
+  );
+});
 
 test("additional fallback policy requires explicit DOM refresh and does not change document locale or direction", () => {
   const window = new Window();

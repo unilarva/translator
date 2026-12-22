@@ -15,7 +15,9 @@
  */
 
 import type { TranslatorDomExtension } from "./dom-binding.js";
+import { getDataAttributeBase } from "./dom-shared.js";
 import type { DateFormatOptions, TimeFormatOptions, WeekdayFormatOptions } from "./intl.js";
+import type { Translator } from "./translator.js";
 
 /** Options for the opt-in Intl formatting DOM extension. */
 export interface IntlDomExtensionOptions {
@@ -25,6 +27,57 @@ export interface IntlDomExtensionOptions {
    * throw during factory creation. Configure independently of the binding's prefix.
    */
   attributePrefix?: string;
+}
+
+const singleKinds = ["number", "currency", "date", "time", "weekday"] as const;
+const rangeKinds = [...singleKinds, "datetime"] as const;
+
+type SingleMarker = { kind: (typeof singleKinds)[number]; range: false; startAttribute: string };
+type RangeMarker = {
+  kind: (typeof rangeKinds)[number];
+  range: true;
+  startAttribute: string;
+  endAttribute: string;
+};
+type FormatTarget = SingleMarker | (RangeMarker & { start: string; end: string });
+
+/** Selects one kind by presence, then checks that a selected range has both endpoints. */
+function selectTarget(
+  element: Element,
+  markers: readonly (SingleMarker | RangeMarker)[],
+): FormatTarget {
+  const matches = markers.filter(
+    marker =>
+      element.hasAttribute(marker.startAttribute) ||
+      (marker.range && element.hasAttribute(marker.endAttribute)),
+  );
+  const [marker] = matches;
+  if (!marker || matches.length !== 1) {
+    throw new Error("Intl formatting elements must contain exactly one single or range kind");
+  }
+  if (!marker.range) return marker;
+
+  const { startAttribute, endAttribute } = marker;
+  const start = element.getAttribute(startAttribute);
+  const end = element.getAttribute(endAttribute);
+  if (start === null || end === null || !start.trim() || !end.trim()) {
+    throw new Error(`${startAttribute} and ${endAttribute} must both contain nonempty endpoints`);
+  }
+  return { ...marker, start, end };
+}
+
+/** Reads a selected single after option validation, or reuses the already-read range start. */
+function readStart(element: Element, target: FormatTarget): string {
+  return target.range ? target.start : element.getAttribute(target.startAttribute)!;
+}
+
+/** Rejects family-specific forbidden temporal options by presence, even when empty. */
+function rejectTemporalOptions(element: Element, ...attributes: string[]): void {
+  for (const attribute of attributes) {
+    if (element.hasAttribute(attribute)) {
+      throw new Error(`${attribute} is not supported for this temporal kind`);
+    }
+  }
 }
 
 /** Parses a non-blank Number-compatible string, rejecting non-finite values with RangeError. */
@@ -84,7 +137,10 @@ function parseDateTime(value: string, label: string): Date {
 }
 
 /** Validates one exact datetime style token without trimming or case conversion. */
-function dateTimeStyle(value: string, attribute: string): "full" | "long" | "medium" | "short" {
+function parseDateTimeStyle(
+  value: string,
+  attribute: string,
+): "full" | "long" | "medium" | "short" {
   if (value !== "full" && value !== "long" && value !== "medium" && value !== "short") {
     throw new Error(`${attribute} must be 'full', 'long', 'medium', or 'short'`);
   }
@@ -166,19 +222,9 @@ function fractionDigits(element: Element, attribute: string): number | undefined
  * until the returned extension is updated, not performed by this factory.
  */
 export function intlDomExtension(options: IntlDomExtensionOptions = {}): TranslatorDomExtension {
-  const prefix = options.attributePrefix ?? "i18n";
-  if (!/^[a-z][a-z0-9-]*$/i.test(prefix)) {
-    throw new Error("attributePrefix must contain only letters, digits, and hyphens");
-  }
-  const base = `data-${prefix}`;
-  const markers = {
-    number: `${base}-number`,
-    currency: `${base}-currency`,
+  const base = getDataAttributeBase(options.attributePrefix);
+  const attributes = {
     currencyCode: `${base}-currency-code`,
-    date: `${base}-date`,
-    datetime: `${base}-datetime`,
-    time: `${base}-time`,
-    weekday: `${base}-weekday`,
     weekdayWidth: `${base}-weekday-width`,
     language: `${base}-format-language`,
     minimumFractionDigits: `${base}-minimum-fraction-digits`,
@@ -187,143 +233,143 @@ export function intlDomExtension(options: IntlDomExtensionOptions = {}): Transla
     dateStyle: `${base}-date-style`,
     timeStyle: `${base}-time-style`,
     timeZone: `${base}-time-zone`,
-  } as const;
-  const valueMarkers = [
-    markers.number,
-    markers.currency,
-    markers.date,
-    markers.time,
-    markers.weekday,
+  };
+  const markers = [
+    ...singleKinds.map((kind): SingleMarker => ({
+      kind,
+      range: false,
+      startAttribute: `${base}-${kind}`,
+    })),
+    ...rangeKinds.map((kind): RangeMarker => ({
+      kind,
+      range: true,
+      startAttribute: `${base}-${kind}-range-start`,
+      endAttribute: `${base}-${kind}-range-end`,
+    })),
   ];
-  const rangeMarkers = [...valueMarkers, markers.datetime].map(attribute => ({
-    kind: attribute,
-    start: `${attribute}-range-start`,
-    end: `${attribute}-range-end`,
-  }));
 
-  return {
-    selector: [...valueMarkers, ...rangeMarkers.flatMap(({ start, end }) => [start, end])]
-      .map(attribute => `[${attribute}]`)
-      .join(","),
-    /** Validates one single or complete range kind before delegating native text formatting. */
-    update(element, { translator }): void {
-      const present = valueMarkers.filter(attribute => element.hasAttribute(attribute));
-      const ranges = rangeMarkers.filter(
-        ({ start, end }) => element.hasAttribute(start) || element.hasAttribute(end),
-      );
-      if (present.length + ranges.length !== 1) {
-        throw new Error("Intl formatting elements must contain exactly one single or range kind");
-      }
-      const range = ranges[0];
-      const startAttribute = range?.start ?? present[0]!;
-      const start = range ? element.getAttribute(startAttribute) : null;
-      const end = range ? element.getAttribute(range.end) : null;
-      if (range && (start === null || end === null || !start.trim() || !end.trim())) {
-        throw new Error(`${range.start} and ${range.end} must both contain nonempty endpoints`);
-      }
-      const kind = range?.kind ?? present[0]!;
-      const language = element.getAttribute(markers.language) ?? undefined;
-      const minimumFractionDigits = fractionDigits(element, markers.minimumFractionDigits);
-      const maximumFractionDigits = fractionDigits(element, markers.maximumFractionDigits);
+  /** Validates shared and family-specific options before delegating to the matching formatter. */
+  function formatElement(element: Element, translator: Translator): string {
+    const target = selectTarget(element, markers);
+    const language = element.getAttribute(attributes.language) ?? undefined;
+    // Both fraction markers are validated for every family, but only numeric families use them.
+    const minimumFractionDigits = fractionDigits(element, attributes.minimumFractionDigits);
+    const maximumFractionDigits = fractionDigits(element, attributes.maximumFractionDigits);
 
-      if (kind === markers.number) {
-        const value = parseNumber(range ? start! : element.getAttribute(kind)!, startAttribute);
+    switch (target.kind) {
+      case "number": {
+        const value = parseNumber(readStart(element, target), target.startAttribute);
         const options = { language, minimumFractionDigits, maximumFractionDigits };
-        element.textContent = range
-          ? translator.formatNumberRange(value, parseNumber(end!, range.end), options)
+        return target.range
+          ? translator.formatNumberRange(
+              value,
+              parseNumber(target.end, target.endAttribute),
+              options,
+            )
           : translator.formatNumber(value, options);
-        return;
       }
-      if (kind === markers.currency) {
-        const currency = element.getAttribute(markers.currencyCode);
-        if (!currency) throw new Error(`${markers.currencyCode} is required for currency values`);
-        const value = parseNumber(range ? start! : element.getAttribute(kind)!, startAttribute);
+      case "currency": {
+        const currency = element.getAttribute(attributes.currencyCode);
+        if (!currency)
+          throw new Error(`${attributes.currencyCode} is required for currency values`);
+        const value = parseNumber(readStart(element, target), target.startAttribute);
         const options = { currency, language, minimumFractionDigits, maximumFractionDigits };
-        element.textContent = range
-          ? translator.formatCurrencyRange(value, parseNumber(end!, range.end), options)
+        return target.range
+          ? translator.formatCurrencyRange(
+              value,
+              parseNumber(target.end, target.endAttribute),
+              options,
+            )
           : translator.formatCurrency(value, options);
-        return;
       }
-      if (kind === markers.datetime) {
-        if (element.hasAttribute(markers.year)) {
-          throw new Error(`${markers.year} is not supported for datetime ranges`);
-        }
-        const timeZone = element.getAttribute(markers.timeZone);
-        if (timeZone === null || !timeZone.trim()) {
-          throw new Error(`${markers.timeZone} is required for datetime ranges`);
-        }
-        const dateStyle = dateTimeStyle(
-          element.getAttribute(markers.dateStyle) ?? "medium",
-          markers.dateStyle,
-        );
-        const timeStyle = dateTimeStyle(
-          element.getAttribute(markers.timeStyle) ?? "short",
-          markers.timeStyle,
-        );
-        element.textContent = translator.formatDateTimeRange(
-          parseDateTime(start!, startAttribute),
-          parseDateTime(end!, range!.end),
-          { language, timeZone, dateStyle, timeStyle },
-        );
-        return;
-      }
-      const forbidden: string[] = [markers.timeZone];
-      if (kind !== markers.date) forbidden.push(markers.dateStyle);
-      if (kind !== markers.time) forbidden.push(markers.timeStyle);
-      for (const attribute of forbidden) {
-        if (element.hasAttribute(attribute)) {
-          throw new Error(`${attribute} is not supported for this temporal kind`);
-        }
-      }
-      if (kind === markers.date) {
-        const year = element.getAttribute(markers.year);
+      case "date": {
+        rejectTemporalOptions(element, attributes.timeZone, attributes.timeStyle);
+        const year = element.getAttribute(attributes.year);
         if (year !== null && year !== "numeric" && year !== "2-digit") {
-          throw new Error(`${markers.year} must be 'numeric' or '2-digit'`);
+          throw new Error(`${attributes.year} must be 'numeric' or '2-digit'`);
         }
-        const dateStyle = element.getAttribute(markers.dateStyle);
-        if (
-          dateStyle !== null &&
-          dateStyle !== "full" &&
-          dateStyle !== "long" &&
-          dateStyle !== "medium" &&
-          dateStyle !== "short"
-        ) {
-          throw new Error(`${markers.dateStyle} must be 'full', 'long', 'medium', or 'short'`);
-        }
+        const rawStyle = element.getAttribute(attributes.dateStyle);
+        const dateStyle =
+          rawStyle === null ? null : parseDateTimeStyle(rawStyle, attributes.dateStyle);
         if (dateStyle !== null && year !== null) {
-          throw new Error(`${markers.dateStyle} and ${markers.year} are mutually exclusive`);
+          throw new Error(`${attributes.dateStyle} and ${attributes.year} are mutually exclusive`);
         }
         const options: DateFormatOptions = {
           language,
           ...(year ? { year } : {}),
           ...(dateStyle ? { dateStyle } : {}),
         };
-        element.textContent = range
-          ? translator.formatDateRange(start!, end!, options)
-          : translator.formatDate(element.getAttribute(kind)!, options);
-        return;
+        return target.range
+          ? translator.formatDateRange(target.start, target.end, options)
+          : translator.formatDate(readStart(element, target), options);
       }
-      if (kind === markers.time) {
-        const timeStyle = element.getAttribute(markers.timeStyle);
+      case "time": {
+        rejectTemporalOptions(element, attributes.timeZone, attributes.dateStyle);
+        const timeStyle = element.getAttribute(attributes.timeStyle);
         if (timeStyle !== null && timeStyle !== "short" && timeStyle !== "medium") {
-          throw new Error(`${markers.timeStyle} must be 'short' or 'medium'`);
+          throw new Error(`${attributes.timeStyle} must be 'short' or 'medium'`);
         }
         const options: TimeFormatOptions = { language, ...(timeStyle ? { timeStyle } : {}) };
-        element.textContent = range
-          ? translator.formatTimeRange(start!, end!, options)
-          : translator.formatTime(element.getAttribute(kind)!, options);
-        return;
+        return target.range
+          ? translator.formatTimeRange(target.start, target.end, options)
+          : translator.formatTime(readStart(element, target), options);
       }
+      case "weekday": {
+        rejectTemporalOptions(
+          element,
+          attributes.timeZone,
+          attributes.dateStyle,
+          attributes.timeStyle,
+        );
+        const width = element.getAttribute(attributes.weekdayWidth);
+        if (width !== null && width !== "long" && width !== "short" && width !== "narrow") {
+          throw new Error(`${attributes.weekdayWidth} must be 'long', 'short', or 'narrow'`);
+        }
+        const value = parseNumber(readStart(element, target), target.startAttribute);
+        const options: WeekdayFormatOptions = { language, ...(width ? { width } : {}) };
+        return target.range
+          ? translator.formatWeekdayRange(
+              value,
+              parseNumber(target.end, target.endAttribute),
+              options,
+            )
+          : translator.formatWeekday(value, options);
+      }
+      case "datetime": {
+        if (element.hasAttribute(attributes.year)) {
+          throw new Error(`${attributes.year} is not supported for datetime ranges`);
+        }
+        const timeZone = element.getAttribute(attributes.timeZone);
+        if (timeZone === null || !timeZone.trim()) {
+          throw new Error(`${attributes.timeZone} is required for datetime ranges`);
+        }
+        const dateStyle = parseDateTimeStyle(
+          element.getAttribute(attributes.dateStyle) ?? "medium",
+          attributes.dateStyle,
+        );
+        const timeStyle = parseDateTimeStyle(
+          element.getAttribute(attributes.timeStyle) ?? "short",
+          attributes.timeStyle,
+        );
+        return translator.formatDateTimeRange(
+          parseDateTime(target.start, target.startAttribute),
+          parseDateTime(target.end, target.endAttribute),
+          { language, timeZone, dateStyle, timeStyle },
+        );
+      }
+    }
+  }
 
-      const width = element.getAttribute(markers.weekdayWidth);
-      if (width !== null && width !== "long" && width !== "short" && width !== "narrow") {
-        throw new Error(`${markers.weekdayWidth} must be 'long', 'short', or 'narrow'`);
-      }
-      const value = parseNumber(range ? start! : element.getAttribute(kind)!, startAttribute);
-      const options: WeekdayFormatOptions = { language, ...(width ? { width } : {}) };
-      element.textContent = range
-        ? translator.formatWeekdayRange(value, parseNumber(end!, range.end), options)
-        : translator.formatWeekday(value, options);
+  return {
+    selector: markers
+      .flatMap(marker =>
+        marker.range ? [marker.startAttribute, marker.endAttribute] : [marker.startAttribute],
+      )
+      .map(attribute => `[${attribute}]`)
+      .join(","),
+    /** Commits plain text only after selection, validation and formatting succeed. */
+    update(element, { translator }): void {
+      element.textContent = formatElement(element, translator);
     },
   };
 }

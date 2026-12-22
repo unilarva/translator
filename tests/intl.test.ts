@@ -4016,6 +4016,48 @@ test("Intl DOM styles apply to singles and ranges, replacing only their family d
   }
 });
 
+test("Intl DOM discovers malformed custom-prefix targets and retains their diagnostic order", () => {
+  const window = new Window();
+  const translator = new Translator({ language: "en" });
+  const extension = intlDomExtension({ attributePrefix: "preview-2" });
+  const oldContent = "<b>unchanged</b>";
+  const conflict = "Intl formatting elements must contain exactly one single or range kind";
+  const cases: [Record<string, string>, string, string?][] = [
+    [
+      { "datetime-range-end": "2026-01-01T10:00Z" },
+      "data-preview-2-datetime-range-start and data-preview-2-datetime-range-end must both contain nonempty endpoints",
+    ],
+    [
+      { "number-range-start": " ", "number-range-end": "2", "minimum-fraction-digits": "bad" },
+      "data-preview-2-number-range-start and data-preview-2-number-range-end must both contain nonempty endpoints",
+    ],
+    [{ number: "1", currency: "2" }, conflict],
+    [{ number: "1", "number-range-end": "2" }, conflict],
+    [{ "date-range-start": "2026-01-01", "time-range-end": "10:00" }, conflict],
+    [
+      { date: "2026-01-01", "minimum-fraction-digits": "bad", "time-zone": "" },
+      "data-preview-2-minimum-fraction-digits must be an integer from 0 through 20",
+      "RangeError",
+    ],
+    [
+      { weekday: "0", "date-style": "", "time-style": "" },
+      "data-preview-2-date-style is not supported for this temporal kind",
+    ],
+  ];
+  for (const [attributes, message, name = "Error"] of cases) {
+    const element = window.document.createElement("span");
+    element.innerHTML = oldContent;
+    for (const [attribute, value] of Object.entries(attributes))
+      element.setAttribute(`data-preview-2-${attribute}`, value);
+    assert.ok(element.matches(extension.selector));
+    assert.throws(() => extension.update(asElement(element), { translator, log() {} }), {
+      name,
+      message,
+    });
+    assert.equal(element.innerHTML, oldContent);
+  }
+});
+
 test("Intl DOM invalid ranges and options retain text and isolate valid siblings and failing loggers", () => {
   const window = new Window();
   const translator = new Translator({

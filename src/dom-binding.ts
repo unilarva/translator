@@ -177,7 +177,7 @@ interface AttributeNames {
 }
 
 /** Creates marker names, throwing when the prefix is not a letter-led identifier. */
-function createAttributeNames(prefix: string): AttributeNames {
+function createAttributeNames(prefix?: string): AttributeNames {
   const base = getDataAttributeBase(prefix);
   return {
     key: base,
@@ -246,7 +246,7 @@ export function bindTranslator(
   root: ParentNode,
   options: TranslatorDomOptions = {},
 ): TranslatorDomBinding {
-  const names = createAttributeNames(options.attributePrefix ?? "i18n");
+  const names = createAttributeNames(options.attributePrefix);
   const logger = options.logger ?? null;
   if (logger !== null && typeof logger !== "function") {
     throw new TypeError("bindTranslator: logger must be a function when provided");

@@ -291,7 +291,7 @@ export function bindLanguageSelect(
 }
 
 /** Derives language-control marker names and selectors from a validated prefix. */
-function createLanguageAttributeNames(prefix: string): {
+function createLanguageAttributeNames(prefix?: string): {
   current: string;
   options: string;
   choice: string;
@@ -354,7 +354,7 @@ export function bindLanguageDetails(
   if (logger !== null && typeof logger !== "function") {
     throw new TypeError("bindLanguageDetails: logger must be a function when provided");
   }
-  const names = createLanguageAttributeNames(options.attributePrefix ?? "i18n");
+  const names = createLanguageAttributeNames(options.attributePrefix);
   const summaries = [...details.children].filter(element => isNativeElement(element, "summary"));
   /** Rejects nested disclosures and foreign-namespace marker lookalikes. */
   const owned = (element: Element): boolean =>

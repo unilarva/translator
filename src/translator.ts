@@ -24,15 +24,14 @@ import type {
   TranslationBundle,
   TranslationCatalogChangeEvent,
   TranslationFetchResponse,
+  TranslationImportIssue,
   TranslationImportOptions,
   TranslationImportReport,
-  TranslationLanguageMap,
   TranslationLoadOptions,
   TranslatorCopyOptions,
   TranslatorFetch,
   TranslatorLogger,
   TranslatorOptions,
-  TranslationValue,
 } from "./types.js";
 import { emitTranslatorLog, observeCallbackResult } from "./logging.js";
 import { interpolate } from "./interpolation.js";
@@ -205,7 +204,29 @@ function sameTranslationValues(
   return true;
 }
 
-/** Validates the required namespace/catalog envelope, recording issues instead of throwing. */
+/** Distinguishes unreadable input from unexpected errors in the importer itself. */
+class BundleReadError extends Error {
+  constructor(
+    readonly issue: TranslationImportIssue,
+    cause: unknown,
+  ) {
+    super(issue.message, { cause });
+  }
+}
+
+/** Marks exceptions from reading bundle data so the import can discard its staged changes. */
+function readBundleData<T>(path: string, code: TranslationImportIssue["code"], read: () => T): T {
+  try {
+    return read();
+  } catch (cause) {
+    throw new BundleReadError(
+      { path, code, message: "Could not read translation bundle data." },
+      cause,
+    );
+  }
+}
+
+/** Validates the required namespace/catalog envelope, recording ordinary validation issues. */
 function unwrapTranslationData(
   value: unknown,
   report: TranslationImportReport,
@@ -226,7 +247,7 @@ function unwrapTranslationData(
     });
     return null;
   }
-  const wrapped = value[I18N_ROOT_KEY];
+  const wrapped = readBundleData(I18N_ROOT_KEY, "invalid-root", () => value[I18N_ROOT_KEY]);
   if (!isRecord(wrapped)) {
     report.issues.push({
       path: I18N_ROOT_KEY,
@@ -249,9 +270,38 @@ function unwrapTranslationData(
   return wrapped;
 }
 
-/** Joins validated string arrays without separators, leaving strings unchanged. */
-function stringifyValue(value: TranslationValue): string {
-  return typeof value === "string" ? value : value.join("");
+/** Validates a dense string array before joining it without separators. */
+function readTranslationArray(value: unknown[]): string | null {
+  for (let index = 0; index < value.length; index++) {
+    if (!Object.hasOwn(value, index) || typeof value[index] !== "string") return null;
+  }
+  return value.join("");
+}
+
+/** Validates and snapshots the allowed metadata fields. */
+function readLanguageMetadata(code: string, value: unknown): LanguageInfo | null {
+  if (
+    !isRecord(value) ||
+    Object.keys(value).some(
+      name => name !== "nativeName" && name !== "englishName" && name !== "direction",
+    )
+  ) {
+    return null;
+  }
+  const { nativeName, englishName, direction } = value;
+  if (
+    (nativeName !== undefined && typeof nativeName !== "string") ||
+    (englishName !== undefined && typeof englishName !== "string") ||
+    (direction !== undefined && direction !== "ltr" && direction !== "rtl")
+  ) {
+    return null;
+  }
+  return Object.freeze({
+    code,
+    ...(nativeName === undefined ? {} : { nativeName }),
+    ...(englishName === undefined ? {} : { englishName }),
+    ...(direction === undefined ? {} : { direction }),
+  });
 }
 
 /** Validates programmer-controlled missing-value policy before changing state. */
@@ -637,11 +687,12 @@ export class Translator {
    * Merge imports can accept valid parts despite issues. Issues abort replace-keys imports and
    * replace-all on a nonempty catalog, or metadata replacement on a nonempty registry when
    * the bundle supplies languages. These blocked imports leave both stores unchanged.
+   * A throwing getter in data the importer reads rejects the entire bundle in every mode.
    * Effective catalog/registry changes notify subscribers after both stores are committed.
    *
    * @param data - Untrusted bundle containing `translator-i18n` and at least one catalog property.
    * @param options - Independent catalog/metadata modes (both default to merge) and replacements.
-   * @returns Accepted-entry counts and validation issues; data validation is reported, not thrown.
+   * @returns Accepted-entry counts and validation issues, including unreadable bundle data.
    * @throws TypeError for invalid options, modes, or nonprimitive replacement values.
    */
   public importTranslations(
@@ -649,6 +700,19 @@ export class Translator {
     options: TranslationImportOptions = {},
   ): TranslationImportReport {
     options = snapshotImportOptions(options);
+    try {
+      return this.#importBundle(data, options);
+    } catch (error) {
+      if (!(error instanceof BundleReadError)) throw error;
+      const report = freshReport();
+      report.issues.push(error.issue);
+      this.#logImport(report, options.mode);
+      return report;
+    }
+  }
+
+  /** Stages bundle data under validated options, then commits and notifies on success. */
+  #importBundle(data: unknown, options: TranslationImportOptions): TranslationImportReport {
     const mode = options.mode!;
     const languageMode = options.languageMode!;
     const report = freshReport();
@@ -684,20 +748,13 @@ export class Translator {
 
     /** Validates, replaces, and stages one value, counting accepted occurrences including overwrites. */
     const addValue = (key: string, language: string, rawValue: unknown, path: string): boolean => {
-      let validValue = typeof rawValue === "string";
-      if (Array.isArray(rawValue)) {
-        validValue = true;
-        for (let index = 0; index < rawValue.length; index++) {
-          if (
-            !Object.prototype.hasOwnProperty.call(rawValue, index) ||
-            typeof rawValue[index] !== "string"
-          ) {
-            validValue = false;
-            break;
-          }
-        }
-      }
-      if (!validValue) {
+      let value =
+        typeof rawValue === "string"
+          ? rawValue
+          : Array.isArray(rawValue)
+            ? readBundleData(path, "invalid-value", () => readTranslationArray(rawValue))
+            : null;
+      if (value === null) {
         report.issues.push({
           path,
           code: "invalid-value",
@@ -705,7 +762,6 @@ export class Translator {
         });
         return false;
       }
-      let value = stringifyValue(rawValue as TranslationValue);
       for (const [from, to] of replacements) value = value.replaceAll(from, () => to);
       const languages = incoming.get(key) ?? new Map<string, string>();
       languages.set(language, value);
@@ -716,16 +772,24 @@ export class Translator {
     };
 
     if (languageMode !== "ignore" && hasLanguageRegistry) {
-      const rawLanguages = root[LANGUAGES_KEY];
+      const registryPath = `${I18N_ROOT_KEY}.${LANGUAGES_KEY}`;
+      const rawLanguages = readBundleData(
+        registryPath,
+        "invalid-language-registry",
+        () => root[LANGUAGES_KEY],
+      );
       if (!isRecord(rawLanguages)) {
         report.issues.push({
-          path: `${I18N_ROOT_KEY}.${LANGUAGES_KEY}`,
+          path: registryPath,
           code: "invalid-language-registry",
           message: "Language registry data must be a plain object.",
         });
       } else {
-        for (const [rawCode, rawMetadata] of Object.entries(rawLanguages)) {
-          const path = `${I18N_ROOT_KEY}.${LANGUAGES_KEY}.${rawCode}`;
+        const entries = readBundleData(registryPath, "invalid-language-registry", () =>
+          Object.entries(rawLanguages),
+        );
+        for (const [rawCode, rawMetadata] of entries) {
+          const path = `${registryPath}.${rawCode}`;
           const code = normalizeImportedLanguage(rawCode);
           if (code === null) {
             report.issues.push({
@@ -735,18 +799,10 @@ export class Translator {
             });
             continue;
           }
-          if (
-            !isRecord(rawMetadata) ||
-            Object.keys(rawMetadata).some(
-              name => name !== "nativeName" && name !== "englishName" && name !== "direction",
-            ) ||
-            (rawMetadata.nativeName !== undefined && typeof rawMetadata.nativeName !== "string") ||
-            (rawMetadata.englishName !== undefined &&
-              typeof rawMetadata.englishName !== "string") ||
-            (rawMetadata.direction !== undefined &&
-              rawMetadata.direction !== "ltr" &&
-              rawMetadata.direction !== "rtl")
-          ) {
+          const metadata = readBundleData(path, "invalid-language-metadata", () =>
+            readLanguageMetadata(code, rawMetadata),
+          );
+          if (!metadata) {
             report.issues.push({
               path,
               code: "invalid-language-metadata",
@@ -755,27 +811,16 @@ export class Translator {
             });
             continue;
           }
-          incomingLanguages.set(
-            code,
-            Object.freeze({
-              code,
-              ...(rawMetadata.nativeName === undefined
-                ? {}
-                : { nativeName: rawMetadata.nativeName }),
-              ...(rawMetadata.englishName === undefined
-                ? {}
-                : { englishName: rawMetadata.englishName }),
-              ...(rawMetadata.direction === undefined ? {} : { direction: rawMetadata.direction }),
-            }),
-          );
+          incomingLanguages.set(code, metadata);
           report.importedLanguages++;
         }
       }
     }
 
-    for (const [bundleName, rawBundle] of Object.entries(root)) {
+    for (const bundleName of Object.keys(root)) {
       if (bundleName !== MULTILINGUAL_DATA_KEY && bundleName !== LANGUAGE_DATA_KEY) continue;
       const bundlePath = `${I18N_ROOT_KEY}.${bundleName}`;
+      const rawBundle = readBundleData(bundlePath, "invalid-data-bundle", () => root[bundleName]);
       if (!isRecord(rawBundle)) {
         report.issues.push({
           path: bundlePath,
@@ -785,8 +830,11 @@ export class Translator {
         continue;
       }
 
+      const entries = readBundleData(bundlePath, "invalid-data-bundle", () =>
+        Object.entries(rawBundle),
+      );
       if (bundleName === MULTILINGUAL_DATA_KEY) {
-        for (const [key, rawLanguages] of Object.entries(rawBundle)) {
+        for (const [key, rawLanguages] of entries) {
           const keyPath = `${bundlePath}.${key}`;
           if (key.length === 0) {
             report.issues.push({
@@ -808,9 +856,10 @@ export class Translator {
             incoming.set(key, incoming.get(key) ?? new Map<string, string>());
             validKeys.add(key);
           }
-          for (const [rawLanguage, rawValue] of Object.entries(
-            rawLanguages as TranslationLanguageMap,
-          )) {
+          const values = readBundleData(keyPath, "invalid-key-bundle", () =>
+            Object.entries(rawLanguages),
+          );
+          for (const [rawLanguage, rawValue] of values) {
             const language = normalizeImportedLanguage(rawLanguage);
             if (language === null) {
               report.issues.push({
@@ -826,7 +875,7 @@ export class Translator {
         continue;
       }
 
-      for (const [rawLanguage, rawTranslations] of Object.entries(rawBundle)) {
+      for (const [rawLanguage, rawTranslations] of entries) {
         const languagePath = `${bundlePath}.${rawLanguage}`;
         const language = normalizeImportedLanguage(rawLanguage);
         if (language === null) {
@@ -845,7 +894,10 @@ export class Translator {
           });
           continue;
         }
-        for (const [key, rawValue] of Object.entries(rawTranslations)) {
+        const values = readBundleData(languagePath, "invalid-language-bundle", () =>
+          Object.entries(rawTranslations),
+        );
+        for (const [key, rawValue] of values) {
           if (key.length === 0) {
             report.issues.push({
               path: `${languagePath}.${key}`,
@@ -1702,16 +1754,22 @@ export class Translator {
       const mode =
         index === 0 || importOptions.mode !== "replace-all" ? importOptions.mode : "merge";
       modes.push(mode);
-      reports.push(
-        staged.importTranslations(data, {
-          mode,
-          languageMode:
-            index === 0 || importOptions.languageMode !== "replace"
-              ? importOptions.languageMode
-              : "merge",
-          replacements: importOptions.replacements,
-        }),
-      );
+      try {
+        reports.push(
+          staged.#importBundle(data, {
+            mode,
+            languageMode:
+              index === 0 || importOptions.languageMode !== "replace"
+                ? importOptions.languageMode
+                : "merge",
+            replacements: importOptions.replacements,
+          }),
+        );
+      } catch (error) {
+        // A custom json() can return live objects. Preserve batch rejection on read failure.
+        if (error instanceof BundleReadError) throw error.cause;
+        throw error;
+      }
     });
     const registryChanged = !this.#sameLanguages(this.getLanguages(), staged.getLanguages());
     const catalogChanged =
@@ -1912,7 +1970,7 @@ export class Translator {
       aborted
         ? "Translation import was rejected because a destructive import contained validation issues."
         : report.issues.length > 0
-          ? "Translation data was imported with validation issues."
+          ? "Translation bundle contains validation issues."
           : "Translation data was imported.",
       {
         mode: mode ?? "merge",

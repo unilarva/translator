@@ -478,6 +478,12 @@ have already changed and notified those categories. Never roll back callback wri
 
 Keep runtime acceptance rules aligned with the public TypeScript bundle types, but retain `unknown`
 input support so parsed JSON receives real validation rather than a type assertion.
+Bundle reads that can invoke getters are guarded during staging, not during options validation or
+commit. Report a read failure using the existing issue code for that part of the schema; for
+`Object.entries()` the containing record is the narrowest known path. Direct imports discard staged
+data and report zero counts on a read failure, even in merge mode. Do not blanket-catch unexpected
+importer errors or attempt to undo getter side effects. Preserve catalog property order without
+evaluating unknown namespace values or ignored registry data.
 
 ### Lookup
 
@@ -506,7 +512,9 @@ both stores before at most one catalog and one registry notification; thrown imp
 state. Do not roll back after notifying application callbacks, because that could erase their writes.
 
 Validation issues are report data, not necessarily thrown failures. Maintain that distinction when
-changing loader transaction behavior. Independent overlapping loads intentionally commit in
+changing loader transaction behavior. The loader uses the same staging code as direct imports but
+preserves batch rejection and the original error if a custom `json()` result throws during a bundle
+read. Independent overlapping loads intentionally commit in
 completion order. Check cancellation before requests and again before committing staged state,
 preserving the signal's abort reason and emitting no events on abort. Applications own
 latest-request-wins policies.

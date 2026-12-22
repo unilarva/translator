@@ -228,6 +228,18 @@ infers one schema from another. Use the report rather than assuming every entry 
 valid input was accepted. Translation keys must be nonempty strings; whitespace within a nonempty
 key is significant.
 
+For bundles built in code, prefer plain data properties. Getters on plain bundle records still
+work if they return valid data. If a getter throws while the importer reads bundle data,
+`importTranslations()` returns an issue at the affected property or enclosing record, with all
+import counts set to zero. That call applies none of the bundle in any mode and emits no catalog
+or registry change notifications. This is different from ordinary validation issues, which can
+allow a partial merge. Check `report.issues` rather than catching a getter exception. If your
+application needs to handle getter errors itself, evaluate the getters when building a plain data
+bundle before calling `importTranslations()`.
+
+Getters can run application code; import does not undo their side effects or guarantee that it can
+inspect arbitrary proxies. Errors from invalid import options still throw.
+
 ### Import Options
 
 Use named options for update behavior and source substitutions:
@@ -807,6 +819,9 @@ only the successfully committed final state, never intermediate file results. A 
 both the catalog and registry unchanged. Validation issues returned by `importTranslations()` remain
 report data and are returned to the caller; inspect every report. A transaction with validation
 issues may still commit the accepted data under the ordinary import-mode guards.
+Unlike a direct `importTranslations()` call, if a custom fetch response's `json()` returns an
+in-memory bundle with a getter that throws during import, the load still rejects with the original
+error and does not commit any file. Parsed JSON does not contain getters.
 
 The loader snapshots import options and replacement values before its first asynchronous wait.
 Mutating the caller's options while requests are pending does not change their import policy.

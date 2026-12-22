@@ -5,6 +5,11 @@
 - DOM bindings now warn via the optional logger when `data-i18n-attrs` (or its custom-prefix
   equivalent) has no non-empty translation key, even if it is the only marker on the element.
   The shared attribute list is still ignored.
+- If a getter throws while `importTranslations()` reads an in-memory bundle, the method now returns
+  a validation issue with zero imported counts instead of throwing. It leaves the catalog and
+  language registry unchanged in every mode. Callers that caught these exceptions should check
+  `report.issues` instead. Parsed JSON and getters that return valid data still work. In a custom
+  file loader response, a getter that throws during import still rejects the batch.
 
 ## 0.5.0 - 2026-10-27
 

@@ -1008,6 +1008,124 @@ test("reports malformed data and keeps intentional empty strings", () => {
   assert.equal(report.issues.length, 3);
 });
 
+test("throwing bundle getters return a report without committing staged changes", () => {
+  const translator = new Translator();
+  translator.setTranslation("kept", { en: "Kept", fi: "Säilytetty" });
+  const catalog = translator.getTranslationData();
+  const registry = translator.getLanguages();
+  let notifications = 0;
+  translator.subscribe(() => notifications++);
+  translator.subscribeCatalog(() => notifications++);
+  translator.subscribeLanguages(() => notifications++);
+
+  const fail = (): never => {
+    throw new Error("catalog getter failed");
+  };
+  const stagedCatalog = { kept: { en: "Changed" }, added: { en: "Added" } };
+  const cases = [
+    {
+      data: {
+        get "translator-i18n"() {
+          return fail();
+        },
+      },
+      path: "translator-i18n",
+      code: "invalid-root",
+    },
+    {
+      data: {
+        "translator-i18n": {
+          languages: { fi: { nativeName: "Suomi" } },
+          "language-data": { en: { earlier: "Earlier" } },
+          "multilingual-data": {
+            ...stagedCatalog,
+            get broken() {
+              return fail();
+            },
+          },
+        },
+      },
+      path: "translator-i18n.multilingual-data",
+      code: "invalid-data-bundle",
+    },
+  ];
+  for (const { data, path, code } of cases) {
+    for (const options of [
+      { mode: "merge" },
+      { mode: "replace-keys" },
+      { mode: "replace-all" },
+      { mode: "merge", languageMode: "replace" },
+    ] as const) {
+      assert.deepEqual(translator.importTranslations(data, options), {
+        importedKeys: 0,
+        importedValues: 0,
+        importedLanguages: 0,
+        issues: [{ path, code, message: "Could not read translation bundle data." }],
+      });
+      assert.deepEqual(translator.getTranslationData(), catalog);
+      assert.deepEqual(translator.getLanguages(), registry);
+      assert.equal(notifications, 0);
+    }
+  }
+});
+
+test("reports read failures inside translation values and language metadata", () => {
+  const translator = new Translator();
+  const fragments = ["Text"];
+  function fail(): never {
+    throw new Error("unreadable field");
+  }
+  Object.defineProperty(fragments, 0, { get: fail });
+  const report = translator.importTranslations(languageBundle({ en: { greeting: fragments } }));
+  assert.equal(report.issues[0]?.code, "invalid-value");
+  assert.equal(report.issues[0]?.path, "translator-i18n.language-data.en.greeting");
+
+  const withMetadata = translator.importTranslations({
+    "translator-i18n": {
+      languages: {
+        fi: {
+          get nativeName() {
+            return fail();
+          },
+        },
+      },
+      "multilingual-data": { greeting: { fi: "Hei" } },
+    },
+  });
+  assert.equal(withMetadata.issues[0]?.code, "invalid-language-metadata");
+  assert.equal(withMetadata.issues[0]?.path, "translator-i18n.languages.fi");
+  assert.equal(translator.getTranslationData().size, 0);
+});
+
+test("imports working getters without reading ignored or unrelated namespace values", () => {
+  const translator = new Translator();
+  const report = translator.importTranslations(
+    {
+      get "translator-i18n"() {
+        return {
+          get languages() {
+            throw new Error("ignored languages were read");
+          },
+          get unrelated() {
+            throw new Error("unrelated data was read");
+          },
+          get "multilingual-data"() {
+            return {
+              get greeting() {
+                return { en: "Hello" };
+              },
+            };
+          },
+        };
+      },
+    },
+    { languageMode: "ignore" },
+  );
+  assert.deepEqual(report.issues, []);
+  assert.equal(report.importedLanguages, 0);
+  assert.equal(translator.translateKey("greeting"), "Hello");
+});
+
 test("replace mode and returned snapshots do not expose mutable state", () => {
   const translator = new Translator();
   translator.importTranslations(bundle({ first: { en: "First" } }));
@@ -1966,11 +2084,12 @@ test("thrown staged imports emit no temporary notifications or logs and preserve
     translator.setTranslation("callback", { en: "must never run" });
   });
   translator.setLogger(entry => notifications.push(entry));
+  const failure = new Error("broken import");
   const broken: Record<string, unknown> = {};
   Object.defineProperty(broken, "multilingual-data", {
     enumerable: true,
     get() {
-      throw new Error("broken import");
+      throw failure;
     },
   });
   await assert.rejects(
@@ -1989,7 +2108,7 @@ test("thrown staged imports emit no temporary notifications or logs and preserve
             : { "translator-i18n": broken },
       }),
     }),
-    /broken import/,
+    error => error === failure,
   );
   assert.deepEqual(notifications, []);
   assert.equal(translator.translateKey("old"), "old");

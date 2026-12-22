@@ -656,17 +656,18 @@ reference). It reports each non-reference locale with at least one translation. 
 to also report expected locales with no entries. Gaps and extras do not fail the command;
 applications can apply their own coverage policy to the JSON.
 
-Both commands accept one or more local JSON files with the usual `translator-i18n` envelope and
-merge `multilingual-data` and `language-data` using runtime import rules. Language tags are
-canonicalized; locales and keys are sorted by string code units. Coverage counts exact stored
-values, including empty strings and string arrays that join to empty text. It does not consult the
-language registry or fallback chains, compare translation text, or inspect source code, DOM markers,
-or remote catalogs.
+Both commands accept one or more local UTF-8 JSON files with the usual `translator-i18n` envelope.
+A leading UTF-8 byte order mark (BOM) is allowed. The commands merge `multilingual-data` and
+`language-data` using runtime import rules. Language tags are canonicalized; locales and keys
+are sorted by string code units. Coverage counts exact stored values, including empty strings and
+string arrays that join to empty text. It does not consult the language registry or fallback chains,
+compare translation text, or inspect source code, DOM markers, or remote catalogs.
 
-Invalid arguments or tags, unreadable files, invalid JSON or translation data, and a reference
-locale with no translations cause a nonzero exit with a diagnostic on stderr and no artifact on
-stdout. The command does not create or update files itself. When replacing an existing artifact,
-redirect to a temporary file and move it into place only on success to avoid truncating it on error.
+Invalid arguments or tags, unreadable files, malformed UTF-8, invalid JSON or translation data,
+and a reference locale with no translations cause a nonzero exit with a diagnostic on stderr and
+no artifact on stdout. The command does not create or update files itself. When replacing an
+existing artifact, redirect to a temporary file and move it into place only on success to avoid
+truncating it on error.
 
 ## Languages
 

@@ -10,24 +10,25 @@
  */
 
 import { readFileSync } from "node:fs";
-import { parseArgs } from "node:util";
+import { parseArgs, TextDecoder } from "node:util";
 import { normalizeLanguageTag, Translator } from "../dist/index.js";
 
 const usage = `Usage:
   unilarva-translator-catalog keys --reference LOCALE FILE [FILE ...]
   unilarva-translator-catalog coverage --reference LOCALE [--locale LOCALE ...] FILE [FILE ...]
 
-Pass local JSON bundles in the translator-i18n format. Output goes to stdout.
+Pass local UTF-8 JSON bundles in the translator-i18n format. Output goes to stdout.
 Coverage includes locales with translations and any extra locales named by --locale.
 `;
 
 /** Imports all files before emitting output, using the same value validation as the runtime. */
 function readCatalogs(files) {
   const translator = new Translator();
+  const decoder = new TextDecoder("utf-8", { fatal: true });
   for (const file of files) {
     let bundle;
     try {
-      bundle = JSON.parse(readFileSync(file, "utf8"));
+      bundle = JSON.parse(decoder.decode(readFileSync(file)));
     } catch (error) {
       throw new Error(`${file}: ${error.message}`);
     }

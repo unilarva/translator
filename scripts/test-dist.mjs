@@ -1577,6 +1577,22 @@ try {
   });
   assert.equal(runCatalogCommand(...coverageArgs, ...files.toReversed()).stdout, coverage.stdout);
 
+  const accentedCatalog =
+    '{"translator-i18n":{"multilingual-data":{"caf\u00e9":{"en-US":"Coffee"}}}}';
+  writeFileSync(join(consumer, "utf8-bom.json"), `\ufeff${accentedCatalog}`);
+  writeFileSync(join(consumer, "latin1.json"), Buffer.from(accentedCatalog, "latin1"));
+  for (const args of [["keys", "--reference", "en-US"], coverageArgs]) {
+    const invalid = runCatalogCommand(...args, ...files, "latin1.json");
+    assert.equal(invalid.status, 1, `${args[0]} accepted a Latin-1 catalog`);
+    assert.equal(invalid.stdout, "");
+    assert.match(invalid.stderr, /latin1\.json:.*UTF-8/i);
+
+    const withBom = runCatalogCommand(...args, "utf8-bom.json");
+    assert.equal(withBom.status, 0, withBom.stderr);
+    assert.equal(withBom.stderr, "");
+    assert.match(withBom.stdout, /"caf\u00e9"/);
+  }
+
   writeFileSync(join(consumer, "malformed.json"), "{");
   writeFileSync(join(consumer, "unwrapped.json"), '{"en-US":{"key":"Translation"}}');
   writeFileSync(

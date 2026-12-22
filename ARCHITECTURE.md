@@ -95,9 +95,11 @@ The opt-in npm executable `unilarva-translator-catalog` is a separate Node scrip
 `scripts/translator-catalog.mjs`. It depends on built core ESM, never the other way around. Keep Node
 APIs, file I/O, and artifact formatting in the script; do not add them to either library entry.
 
-The script imports decoded bundle envelopes into a fresh `Translator` using merge mode and ignoring
-the language registry. It rejects translation import issues instead of generating an artifact from a
-partially valid snapshot. Derive exact locale key sets from `getTranslationData()` rather than
+Decode catalog bytes as strict UTF-8 before parsing JSON. Accept a leading BOM but reject malformed
+bytes rather than replacing them, which could silently change keys. The script imports bundle
+envelopes into a fresh `Translator` using merge mode and ignoring the language registry.
+It rejects translation import issues instead of generating an artifact from a partially valid
+snapshot. Derive exact locale key sets from `getTranslationData()` rather than
 duplicating the bundle parser or calling fallback-aware lookup. The explicitly chosen reference
 locale defines both the declaration and coverage baseline. Sort with the default string ordering,
 emit escaped TypeScript string literals, and omit source paths and values from artifacts. Coverage

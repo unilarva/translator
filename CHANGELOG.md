@@ -24,7 +24,8 @@
   previous language's rendered direction.
 - Add the optional Node command `unilarva-translator-catalog` to generate a deterministic
   `TranslationKey` declaration and report missing or extra locale keys across local JSON bundles.
-  Coverage gaps are informational; existing imports and runtime behavior are unchanged.
+  Both commands require UTF-8, accept a leading BOM, and reject malformed bytes without emitting an
+  artifact. Coverage gaps are informational; existing imports and runtime behavior are unchanged.
 
 ## 0.5.0 - 2026-10-27
 

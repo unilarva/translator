@@ -32,6 +32,7 @@ updates. Package internals and contributor workflows are documented in
 - [DOM Binding](#dom-binding)
   - [Native Language Select](#native-language-select)
   - [Details Language Dropdown](#details-language-dropdown)
+  - [Language Labels](#language-labels)
   - [Multiple Language Controls](#multiple-language-controls)
   - [Scoped And Nested Bindings](#scoped-and-nested-bindings)
   - [Markers](#markers)
@@ -1602,10 +1603,10 @@ const selectBinding = bindLanguageSelect(
 selectBinding.dispose();
 ```
 
-Population defaults to `true`. The binding owns all options, immediately rebuilds them from the
-current registry, and rebuilds them after every later registry change. Labels use `nativeName`, then
-the canonical code. Set `label: "code"` to always show codes, or supply a formatter callback. Each
-option receives the canonical code as its value and `lang` attribute. Consumer code owns the
+Population defaults to `true`. The binding owns all options and updates them from the registry.
+If the ordered list of language tags is unchanged, it updates labels in place. Labels use
+`nativeName`, then the canonical code. Set `label: "code"` to always show codes, or supply a
+formatter callback. Each option receives its canonical tag as its value. Consumer code owns the
 surrounding label, styles, persistence, browser-language detection, URLs, and which entries it adds
 to the registry.
 
@@ -1617,8 +1618,9 @@ const selectBinding = bindLanguageSelect(translator, select, {
 });
 ```
 
-`"code"` alone preserves canonical casing. The formatter changes display text only, not option
-values or `lang` attributes, and also applies to unregistered active languages.
+`"code"` alone preserves canonical casing. A formatter returning a string changes only the display
+text and also applies to unregistered active languages. See [Language Labels](#language-labels) for
+formatters that specify the language or direction of the displayed text.
 
 The binding calls `setLanguage()` for non-empty user selections and updates the selection after
 external language changes. With population enabled, an unregistered active language gets a selected
@@ -1678,9 +1680,9 @@ const detailsBinding = bindLanguageDetails(translator, languageDetails, {
 detailsBinding.dispose();
 ```
 
-Population defaults to `true`. The binding owns the choice container and continuously rebuilds it
-from the registry. Generated choices are native `button` elements with canonical `lang` and
-`data-i18n-language` attributes. `choiceClass` supplies consumer presentation classes. Choice
+Population defaults to `true`. The binding owns the choice container and refreshes it from the
+registry. Generated choices are native `button` elements with canonical `data-i18n-language`
+attributes. `choiceClass` supplies consumer presentation classes. Choice
 labels use `nativeName`, then the canonical code; set `choiceLabel: "code"` to show codes for every
 generated choice instead. A formatter callback can implement application rules for individual
 entries.
@@ -1706,9 +1708,10 @@ or `lang` attributes. The active choice remains clickable and carries
 Activating an accepted choice prevents the button's default action (including form submission),
 changes the translator language, closes the disclosure, and returns focus to its summary.
 The helper deliberately uses ordinary disclosure and button semantics rather than ARIA
-`menu` roles, which would require a different keyboard interaction model. Live registry rebuilds
-preserve focus on the same choice when it remains available, or return focus to the summary when a
-focused language is removed.
+`menu` roles, which would require a different keyboard interaction model. Label-only refreshes
+keep the same buttons without moving focus. If a changed choice list must be rebuilt, focus is
+restored to the same language when available. If a focused choice is removed or hidden, focus goes
+to the summary.
 
 These focus guarantees also apply when the control is inside a shadow root. Each binding handles
 only native button choices within its marked choice container whose nearest details control is its
@@ -1728,6 +1731,37 @@ the language.
 The default `attributePrefix` is `i18n`, matching `bindTranslator()`. A custom prefix changes the
 complete details marker set: `attributePrefix: "preview"` uses `data-preview-language-current`,
 `data-preview-language-options`, and generated or consumer-owned `data-preview-language` choices.
+
+### Language Labels
+
+Keep native names such as `Suomi`, `English`, and `العربية` in the picker so people can recognize
+their language even when the rest of the page is unfamiliar. The binding does not translate the
+surrounding heading or label. Choose a stable heading or another recognizable cue for your app.
+
+Native-name labels use the choice's tag and use its registered `direction`, or `dir="auto"` when
+no direction is registered. Code labels and string formatters keep the choice's tag and do not infer
+direction. If the formatter uses a different language from the choice, return a
+`TranslatorLanguageLabelText` object instead:
+
+```ts
+const binding = bindLanguageSelect(translator, select, {
+  label: language => ({
+    text: language.englishName || language.code,
+    lang: "en",
+    dir: "ltr",
+  }),
+});
+```
+
+For example, this labels the `fi` option “Finnish” and tags that text as English. Selecting it
+still activates `fi`. `lang` is optional and defaults to the choice tag; an explicit tag is
+canonicalized. `dir` can be `"ltr"`, `"rtl"`, or `"auto"`; omit it to use ordinary HTML direction
+behavior. Text is never interpreted as HTML. The details options `choiceLabel` and `currentLabel`
+accept the same format. On the current-label marker, an authored `dir` takes precedence over the
+built-in direction; an explicit formatter `dir` can override it until the formatter stops supplying
+one. Labels and metadata on consumer-owned choices (`populate: false`) are not changed.
+Generated choice formatters run on initialization and registry or manual refresh. If their output
+depends on other application state, call `update()` after that state changes.
 
 ### Multiple Language Controls
 

@@ -1294,6 +1294,103 @@ test("binds a populated details dropdown and synchronizes multiple language cont
   assert.equal(select.value, "en");
 });
 
+test("refreshes native labels and direction without replacing choices or moving focus", () => {
+  const { window, translator } = createFixture();
+  translator.addLanguage({ code: "ar", nativeName: "العربية" });
+  window.document.body.innerHTML = `
+    <select></select>
+    <details open><summary>Language: <span data-i18n-language-current></span></summary>
+      <div data-i18n-language-options></div>
+    </details>`;
+  const select = window.document.querySelector("select")! as unknown as HTMLSelectElement;
+  const details = window.document.querySelector("details")! as unknown as HTMLDetailsElement;
+  const selectBinding = bindLanguageSelect(translator, select);
+  const detailsBinding = bindLanguageDetails(translator, details, { hideCurrent: true });
+  const summary = details.querySelector("summary")!;
+  const current = summary.querySelector("span")!;
+  const option = select.options[1]!;
+  const button = details.querySelector<HTMLButtonElement>('[data-i18n-language="ar"]')!;
+  button.focus();
+  let blurCount = 0;
+  button.addEventListener("blur", () => blurCount++);
+  assert.equal(option.dir, "auto");
+  assert.equal(button.dir, "auto");
+
+  translator.addLanguage({ code: "ar", nativeName: "العربية (العربية)", direction: "rtl" });
+  assert.equal(select.options[1], option);
+  assert.equal(option.textContent, "العربية (العربية)");
+  assert.equal(option.dir, "rtl");
+  assert.equal(details.querySelector('[data-i18n-language="ar"]'), button);
+  assert.equal(button.textContent, option.textContent);
+  assert.equal(button.dir, "rtl");
+  assert.equal(window.document.activeElement, button);
+  assert.equal(blurCount, 0);
+
+  translator.setLanguage("ar");
+  assert.equal(button.hidden, true);
+  assert.equal(window.document.activeElement, summary);
+  assert.equal(current.lang, "ar");
+  assert.equal(current.dir, "rtl");
+  translator.removeLanguage("ar");
+  assert.equal(current.textContent, "ar");
+  assert.equal(current.hasAttribute("dir"), false);
+  assert.equal(select.value, "ar");
+  assert.equal(select.selectedOptions[0]!.hasAttribute("dir"), false);
+  selectBinding.dispose();
+  detailsBinding.dispose();
+});
+
+test("custom label metadata describes the text without changing activation or caller-owned choices", () => {
+  const { window, translator } = createFixture();
+  const select = window.document.createElement("select");
+  const details = window.document.createElement("details");
+  details.innerHTML = `<summary><span dir="rtl" data-i18n-language-current></span></summary>
+    <div data-i18n-language-options>
+      <button type="button" data-i18n-language="fi" lang="fi" dir="auto"><b>Suomi</b></button>
+    </div>`;
+  const current = details.querySelector("span")!;
+  const authored = details.querySelector("button")!;
+  const authoredMarkup = authored.innerHTML;
+  let structured = true;
+  const label = ({ code }: { code: string }) =>
+    structured && code === "fi"
+      ? { text: "<b>Finnish</b>", lang: "EN_us", dir: "ltr" as const }
+      : code.toUpperCase();
+  const selectBinding = bindLanguageSelect(translator, select as unknown as HTMLSelectElement, {
+    label,
+  });
+  const detailsBinding = bindLanguageDetails(translator, details as unknown as HTMLDetailsElement, {
+    currentLabel: label,
+    populate: false,
+  });
+
+  authored.click();
+  const temporary = select.selectedOptions[0]!;
+  assert.equal(translator.getLanguage(), "fi");
+  assert.equal(select.value, "fi");
+  for (const element of [temporary, current]) {
+    assert.equal(element.textContent, "<b>Finnish</b>");
+    assert.equal(element.childElementCount, 0);
+    assert.equal(element.lang, "en-US");
+    assert.equal(element.dir, "ltr");
+  }
+  structured = false;
+  selectBinding.update();
+  detailsBinding.update();
+  assert.equal(select.selectedOptions[0], temporary);
+  assert.equal(temporary.textContent, "FI");
+  assert.equal(temporary.lang, "fi");
+  assert.equal(temporary.hasAttribute("dir"), false);
+  assert.equal(current.textContent, "FI");
+  assert.equal(current.lang, "fi");
+  assert.equal(current.dir, "rtl");
+  assert.equal(authored.lang, "fi");
+  assert.equal(authored.dir, "auto");
+  assert.equal(authored.innerHTML, authoredMarkup);
+  selectBinding.dispose();
+  detailsBinding.dispose();
+});
+
 test("formats registered and unregistered details summaries across language and registry changes", () => {
   const { window, translator } = createFixture();
   translator.setLanguage("pt_BR");

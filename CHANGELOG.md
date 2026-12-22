@@ -15,6 +15,11 @@
   Same-looking child markup is still replaced with text, and matching custom extensions still run.
   If you used mutation records as refresh notifications, use translator subscriptions for language
   or catalog changes instead.
+- Language controls update labels in place when the ordered choices are unchanged, so relabeling
+  no longer blurs and refocuses a choice. Native-name labels use registered direction or `dir="auto"`
+  without changing which language the choice selects. Formatters can return `{ text, lang, dir }`
+  to describe localized labels. Existing string formatters still work unchanged. TypeScript code
+  that calls a formatter read from a control's options must now handle both return forms.
 
 ## 0.5.0 - 2026-10-27
 

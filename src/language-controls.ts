@@ -16,39 +16,52 @@
 import type { LanguageInfo, TranslatorLogger } from "./types.js";
 import { normalizeLanguageTag, type Translator } from "./translator.js";
 import { emitTranslatorLog } from "./logging.js";
-import { getDataAttributeBase, isUnsafeContentTarget } from "./dom-shared.js";
+import { getDataAttributeBase, isUnsafeContentTarget, writePlainText } from "./dom-shared.js";
+
+/** Custom plain-text label with metadata describing the text, not the language it selects. */
+export interface TranslatorLanguageLabelText {
+  /** Display text, never HTML. */
+  text: string;
+  /** Language tag of the text; defaults to the choice's canonical tag. */
+  lang?: string;
+  /** Base text direction; omit to keep default HTML direction behavior. */
+  dir?: "ltr" | "rtl" | "auto";
+}
+
+type LanguageLabelStrategy = TranslatorLanguageLabel<string | TranslatorLanguageLabelText>;
 
 /** Configuration for a native select bound to translator language state. */
 export interface TranslatorLanguageSelectOptions {
   /** Optional diagnostic sink for ignored invalid option tags; absent by default. Failures are ignored. */
   logger?: TranslatorLogger;
   /**
-   * Replace all select children with registry options initially and on registry/manual
-   * refreshes, with a temporary option for an unregistered active language. Defaults
+   * Own all select children and refresh registry options initially and on registry/manual
+   * updates, with a temporary option for an unregistered active language. Defaults
    * to true; false preserves consumer-owned options and their labels.
    */
   populate?: boolean;
   /** Generated option label form or formatter. Defaults to native name, then code. */
-  label?: TranslatorLanguageLabel;
+  label?: LanguageLabelStrategy;
 }
 
 /**
  * Label strategy: `native` uses a non-empty native name or the code; `code` uses the
  * canonical code. A synchronous formatter receives read-only registry metadata, or
- * only `{ code }` for an unregistered active language, and returns plain text,
- * never HTML. Formatter errors propagate from explicit updates
+ * only `{ code }` for an unregistered active language. Control options accept
+ * formatters returning a string or {@link TranslatorLanguageLabelText}, never HTML.
+ * Formatter errors propagate from explicit updates
  * and binding creation; translator notifications isolate subscriber failures.
  *
  * @param language - Detached, read-only metadata for the language being labeled.
- * @returns Plain-text label when a formatter is supplied.
+ * @returns Plain text with optional language and direction metadata when a formatter is supplied.
  */
-export type TranslatorLanguageLabel =
-  "native" | "code" | ((language: Readonly<LanguageInfo>) => string);
+export type TranslatorLanguageLabel<Result extends string | TranslatorLanguageLabelText = string> =
+  "native" | "code" | ((language: Readonly<LanguageInfo>) => Result);
 
 /** A disposable binding between a Translator and one native language select. */
 export interface TranslatorLanguageSelectBinding {
   /**
-   * Rebuilds options when population is enabled and selects the first normalized tag
+   * Refreshes options when population is enabled and selects the first normalized tag
    * matching the active language, adding a temporary active option if unregistered.
    * With population disabled, sets selectedIndex to -1 if none matches.
    * No-op after disposal; consumer DOM edits require an explicit refresh.
@@ -76,16 +89,16 @@ export interface TranslatorLanguageDetailsOptions {
    */
   attributePrefix?: string;
   /**
-   * Replace choice-container children with registry buttons initially and on
-   * registry/manual refreshes. Defaults to true; false preserves consumer markup.
+   * Own the choice-container children and refresh registry buttons initially and on
+   * registry/manual updates. Defaults to true; false preserves consumer markup.
    */
   populate?: boolean;
   /** Space-separated className for generated buttons; defaults to no classes. */
   choiceClass?: string;
   /** Generated choice label form or formatter. Defaults to native name, then code. */
-  choiceLabel?: TranslatorLanguageLabel;
+  choiceLabel?: LanguageLabelStrategy;
   /** Summary label form or formatter, including unregistered languages. Defaults to native name, then code. */
-  currentLabel?: TranslatorLanguageLabel;
+  currentLabel?: LanguageLabelStrategy;
   /**
    * Hide the active choice via `hidden`. Defaults to false, which unhides valid choices.
    * Moves focus to the summary before hiding a focused active choice.
@@ -96,9 +109,10 @@ export interface TranslatorLanguageDetailsOptions {
 /** A disposable binding between a Translator and one details language dropdown. */
 export interface TranslatorLanguageDetailsBinding {
   /**
-   * Rebuilds choices when enabled, then updates summary text, lang, hidden, and
-   * aria-current state. Preserves focus by language when rebuilding, falling back
-   * to the summary if the focused language disappears. No-op after disposal.
+   * Refreshes choices when enabled, then updates the current label, choice visibility,
+   * and aria-current state. Label-only refreshes keep the same buttons. Preserves focus
+   * by language when rebuilding, or returns it to the summary if the choice disappears
+   * or is hidden. No-op after disposal.
    *
    * @returns Nothing.
    * @throws Errors from custom label formatters or DOM operations.
@@ -144,13 +158,61 @@ function normalizeChoiceLanguage(language: string, logger: TranslatorLogger | nu
   }
 }
 
-/** Resolves a plain-text language label, allowing synchronous consumer formatting. */
+type ResolvedLanguageLabel = { text: string; lang: string; dir?: string };
+
+/** Resolves a plain-text label before updating the DOM. */
 function languageLabel(
   language: Readonly<LanguageInfo>,
-  format: TranslatorLanguageLabel = "native",
-): string {
-  if (typeof format === "function") return format(language);
-  return format === "code" ? language.code : language.nativeName || language.code;
+  format: LanguageLabelStrategy = "native",
+  authoredDirection?: string | null,
+): ResolvedLanguageLabel {
+  const { code, nativeName, direction } = language;
+  if (typeof format === "function") {
+    const label = format(language);
+    if (typeof label === "string") return { text: label, lang: code };
+    return {
+      text: label.text,
+      lang: label.lang === undefined ? code : normalizeLanguageTag(label.lang),
+      dir: label.dir,
+    };
+  }
+  if (format === "native" && nativeName) {
+    return { text: nativeName, lang: code, dir: authoredDirection ?? direction ?? "auto" };
+  }
+  return { text: code, lang: code };
+}
+
+/** Writes only plain text and changed label metadata. */
+function renderLanguageLabel(
+  element: HTMLElement,
+  label: ResolvedLanguageLabel,
+  fallbackDirection: string | null = null,
+): void {
+  writePlainText(element, label.text);
+  if (element.getAttribute("lang") !== label.lang) element.lang = label.lang;
+  const direction = label.dir ?? fallbackDirection;
+  if (element.getAttribute("dir") === direction) return;
+  if (direction === null) element.removeAttribute("dir");
+  else element.setAttribute("dir", direction);
+}
+
+/** Only refresh in place when the ordered choices and directly owned nodes still match. */
+function hasSameChoices(
+  container: HTMLElement,
+  nodes: readonly HTMLElement[],
+  entries: readonly { code: string }[],
+  key: string,
+  trailing: HTMLElement | null = null,
+): boolean {
+  return (
+    nodes.length === entries.length &&
+    container.childNodes.length === nodes.length + (trailing ? 1 : 0) &&
+    (!trailing || container.lastChild === trailing) &&
+    nodes.every(
+      (node, index) =>
+        node === container.childNodes[index] && node.getAttribute(key) === entries[index]?.code,
+    )
+  );
 }
 
 /** Owns subscriptions and the control listener, not DOM rendering or restoration. */
@@ -160,21 +222,21 @@ function startLanguageControl(
   eventType: "change" | "click",
   handleInteraction: (event: Event) => void,
   populate: () => void,
-  renderSelection: () => void,
+  renderSelection: (refresh: boolean) => void,
 ): { update(): void; dispose(): void } {
   let disposed = false;
   let unsubscribeLanguage: (() => void) | undefined;
   let unsubscribeLanguages: (() => void) | undefined;
   let listening = false;
 
-  const updateSelection = (): void => {
-    if (!disposed) renderSelection();
+  const updateSelection = (refresh: boolean): void => {
+    if (!disposed) renderSelection(refresh);
   };
   const update = (): void => {
     if (disposed) return;
     populate();
     // A formatter or focus handler may dispose the binding during population.
-    updateSelection();
+    updateSelection(true);
   };
   const listener = (event: Event): void => {
     if (!disposed) handleInteraction(event);
@@ -188,7 +250,7 @@ function startLanguageControl(
   };
 
   try {
-    unsubscribeLanguage = translator.subscribe(updateSelection);
+    unsubscribeLanguage = translator.subscribe(() => updateSelection(false));
     unsubscribeLanguages = translator.subscribeLanguages(update);
     listening = true;
     element.addEventListener(eventType, listener);
@@ -234,9 +296,10 @@ export function bindLanguageSelect(
   }
   const populate = options.populate ?? true;
   let temporaryOption: HTMLOptionElement | null = null;
+  let generatedOptions: HTMLOptionElement[] = [];
 
   /** Reconciles the temporary active option and selects the first canonical match. */
-  const renderSelection = (): void => {
+  const renderSelection = (refresh: boolean): void => {
     const active = translator.getLanguage();
     if (temporaryOption && temporaryOption.value !== active) {
       temporaryOption.remove();
@@ -249,27 +312,39 @@ export function bindLanguageSelect(
     if (selectedIndex === -1 && populate) {
       const option = select.ownerDocument.createElement("option");
       option.value = active;
-      option.textContent = languageLabel({ code: active }, options.label);
-      option.lang = active;
+      renderLanguageLabel(option, languageLabel({ code: active }, options.label));
       select.append(option);
       temporaryOption = option;
       selectedIndex = option.index;
+    } else if (refresh && temporaryOption) {
+      renderLanguageLabel(temporaryOption, languageLabel({ code: active }, options.label));
     }
-    select.selectedIndex = selectedIndex;
+    if (select.selectedIndex !== selectedIndex) select.selectedIndex = selectedIndex;
   };
 
-  /** Replaces owned options with plain-text registry entries in registration order. */
+  /** Refreshes plain-text registry options in registration order. */
   const populateOptions = (): void => {
     if (!populate) return;
-    const fragment = select.ownerDocument.createDocumentFragment();
-    for (const language of translator.getLanguages()) {
-      const option = select.ownerDocument.createElement("option");
-      option.value = language.code;
-      option.textContent = languageLabel(language, options.label);
-      option.lang = language.code;
-      fragment.append(option);
+    const entries = translator.getLanguages().map(language => ({
+      code: language.code,
+      label: languageLabel(language, options.label),
+    }));
+    if (hasSameChoices(select, generatedOptions, entries, "value", temporaryOption)) {
+      generatedOptions.forEach((option, index) =>
+        renderLanguageLabel(option, entries[index]!.label),
+      );
+      return;
     }
+    const fragment = select.ownerDocument.createDocumentFragment();
+    const nodes = entries.map(({ code, label }) => {
+      const option = select.ownerDocument.createElement("option");
+      option.value = code;
+      renderLanguageLabel(option, label);
+      fragment.append(option);
+      return option;
+    });
     select.replaceChildren(fragment);
+    generatedOptions = nodes;
     temporaryOption = null;
   };
 
@@ -328,7 +403,7 @@ function createLanguageAttributeNames(prefix?: string): {
  * and focus the summary, including for unregistered tags. Consumer buttons should still use
  * `type="button"` to avoid form submission before binding or after disposal.
  * Active language changes update labels and choice state without rebuilding; registry/manual
- * updates may rebuild. DOM mutations are not observed.
+ * updates refresh labels in place when the choice list is unchanged. DOM mutations are not observed.
  * An unregistered active summary uses the same label strategy with only `{ code }`
  * metadata, falling back to its code unless a custom formatter is supplied.
  *
@@ -385,6 +460,9 @@ export function bindLanguageDetails(
   }
   const populate = options.populate ?? true;
   const hideCurrent = options.hideCurrent ?? false;
+  const authoredDirection = current.getAttribute("dir");
+  let managedCurrentDirection = false;
+  let generatedChoices: HTMLButtonElement[] = [];
 
   /** Reads focus from the control's document or shadow root rather than a global document. */
   const activeElement = (): Element | null => {
@@ -409,26 +487,40 @@ export function bindLanguageDetails(
     return normalizeChoiceLanguage(choice.getAttribute(names.choice) ?? "", logger);
   };
 
-  /** Replaces owned buttons while retaining focus by language where possible. */
+  /** Updates unchanged choices in place; restores focus by language on structural changes. */
   const populateChoices = (): void => {
     if (!populate) return;
+    const entries = translator.getLanguages().map(language => ({
+      code: language.code,
+      label: languageLabel(language, options.choiceLabel),
+    }));
+    if (hasSameChoices(choices, generatedChoices, entries, names.choice)) {
+      generatedChoices.forEach((button, index) => {
+        renderLanguageLabel(button, entries[index]!.label);
+        if (button.getAttribute("type") !== "button") button.type = "button";
+        const className = options.choiceClass ?? "";
+        if (button.className !== className) button.className = className;
+      });
+      return;
+    }
     const focused = activeElement();
     const focusedLanguage =
       focused && focused.hasAttribute(names.choice) ? choiceLanguage(focused) : null;
     const fragment = details.ownerDocument.createDocumentFragment();
-    for (const language of translator.getLanguages()) {
+    const nodes = entries.map(({ code, label }) => {
       const button = details.ownerDocument.createElement("button");
       button.type = "button";
-      button.setAttribute(names.choice, language.code);
-      button.lang = language.code;
-      button.textContent = languageLabel(language, options.choiceLabel);
+      button.setAttribute(names.choice, code);
+      renderLanguageLabel(button, label);
       if (options.choiceClass) button.className = options.choiceClass;
       fragment.append(button);
-    }
+      return button;
+    });
     choices.replaceChildren(fragment);
+    generatedChoices = nodes;
     // Rebuilt nodes lose focus; recover the semantic choice, not the removed node identity.
     if (focusedLanguage) {
-      const replacement = [...choices.querySelectorAll<HTMLElement>(names.choiceSelector)].find(
+      const replacement = nodes.find(
         choice => choice.getAttribute(names.choice) === focusedLanguage,
       );
       (replacement ?? summary).focus();
@@ -441,8 +533,14 @@ export function bindLanguageDetails(
     const info = translator.getLanguages().find(language => language.code === active) ?? {
       code: active,
     };
-    current.textContent = languageLabel(info, options.currentLabel);
-    current.lang = active;
+    const label = languageLabel(info, options.currentLabel, authoredDirection);
+    // Leave caller-set direction alone unless the binding applies or clears a label direction.
+    renderLanguageLabel(
+      current,
+      label,
+      managedCurrentDirection ? authoredDirection : current.getAttribute("dir"),
+    );
+    managedCurrentDirection = label.dir !== undefined;
     choices.querySelectorAll<HTMLElement>(names.choiceSelector).forEach(choice => {
       const language = choiceLanguage(choice);
       if (!language) return;

@@ -2233,7 +2233,8 @@ try {
       import { bindTranslator, bindLanguageSelect, bindLanguageDetails } from "@unilarva/translator/dom";
       import type {
         TranslatorDomBinding, TranslatorDomOptions, TranslatorDomExtension, TranslatorDomExtensionContext,
-        TranslatorLanguageLabel, TranslatorLanguageSelectBinding, TranslatorLanguageSelectOptions,
+        TranslatorLanguageLabel, TranslatorLanguageLabelText,
+        TranslatorLanguageSelectBinding, TranslatorLanguageSelectOptions,
         TranslatorLanguageDetailsBinding, TranslatorLanguageDetailsOptions,
       } from "@unilarva/translator/dom";
       const translator = new Translator({ fetch });
@@ -2249,7 +2250,13 @@ try {
       binding.update();
       binding.dispose();
       const label: TranslatorLanguageLabel = language => language.code;
-      const selectOptions: TranslatorLanguageSelectOptions = { label };
+      const readLegacyLabel = (strategy: TranslatorLanguageLabel): string =>
+        typeof strategy === "function" ? strategy({ code: "fi" }) : strategy;
+      const selectOptions: TranslatorLanguageSelectOptions = {
+        label: language => language.code === "fi"
+          ? ({ text: "Finnish", lang: "en", dir: "ltr" } satisfies TranslatorLanguageLabelText)
+          : readLegacyLabel(label),
+      };
       const detailsOptions: TranslatorLanguageDetailsOptions = { currentLabel: label };
       const select: TranslatorLanguageSelectBinding = bindLanguageSelect(translator, document.createElement("select"), selectOptions);
       const details: TranslatorLanguageDetailsBinding = bindLanguageDetails(translator, document.querySelector<HTMLDetailsElement>("details")!, detailsOptions);

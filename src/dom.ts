@@ -26,6 +26,7 @@ export type {
   TranslatorLanguageDetailsBinding,
   TranslatorLanguageDetailsOptions,
   TranslatorLanguageLabel,
+  TranslatorLanguageLabelText,
   TranslatorLanguageSelectBinding,
   TranslatorLanguageSelectOptions,
 } from "./language-controls.js";

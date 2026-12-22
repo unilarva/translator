@@ -593,11 +593,24 @@ browser preferences, persists a choice, or invents a registry entry for an unreg
 language.
 
 Generated selects track one temporary option for an unregistered active language, append it after
-registry options, and remove it on active-language changes or replace it during registry rebuilds.
+registry options, and remove it on active-language changes or replace it during structural rebuilds.
 It is presentation-only, not a registry entry. Both this option and the details summary use the
 configured label strategy with `{ code }` metadata when the active language is unregistered.
 Consumer-owned select options are never added, removed, or relabeled; unmatched languages clear
 their selection.
+
+Both controls resolve registry labels before applying them. When the ordered registry tags and
+directly owned nodes still match, refreshes update those nodes in place rather than detaching a
+focused button or replacing native options. A changed structure retains the simple full rebuild;
+details recover focus by choice tag and move it to the summary when the choice is unavailable.
+Active-language changes still do not reformat registered choices. Registry and manual refreshes
+reevaluate choice formatters even when their nodes can be reused.
+
+Render the label's text, `lang`, and `dir` separately from the canonical choice identity. Native
+names use registered direction or HTML's `auto`; plain string formatters keep their legacy tag and
+do not supply direction. A structured result can specify metadata, including on the temporary
+option and the current summary marker. Only the marker's label is touched, not the summary or the
+surrounding layout; the marker can retain an authored `dir`.
 
 Details markers use the same validated `attributePrefix` convention as ordinary DOM translation
 markers, producing `data-PREFIX-language-current`, `data-PREFIX-language-options`, and

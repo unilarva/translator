@@ -223,8 +223,11 @@ or other application-owned children:
 </button>
 ```
 
-The registry supplies offered choices but does not restrict `setLanguage()`. Applications own browser
-language detection, persistence, routing, and styling. The guide covers
+The registry supplies offered choices but does not restrict `setLanguage()`. The language picker
+shows native names by default, so `Suomi` stays `Suomi` when the page switches to English. The app
+owns the picker heading and can keep it recognizable across languages. If you localize the choices,
+[label formatters](./USAGE.md#language-labels) can specify the language and direction of the text.
+Applications also own browser language detection, persistence, routing, and styling. The guide covers
 [details dropdowns](./USAGE.md#details-language-dropdown),
 [independent nested scopes](./USAGE.md#scoped-and-nested-bindings),
 [opt-in document direction](./USAGE.md#dom-binding), and

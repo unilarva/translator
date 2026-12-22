@@ -16,6 +16,10 @@
   translations in `replace-all` mode. Make the catalog property enumerable to import it, or use an
   explicit empty catalog to clear translations. A catalog deleted or hidden by an earlier getter
   is skipped; if no catalog is read, the import is rejected. Parsed JSON is unaffected.
+- Cleanup functions from `subscribe()`, `subscribeLanguages()`, and `subscribeCatalog()` no longer
+  remove a newer registration of the same callback. To remove the new registration, use the
+  cleanup function returned when you re-subscribed. Duplicate subscriptions while a callback is
+  active still share one registration.
 - **DOM observer behavior:** Refreshes no longer replace already-matching plain text from
   `intlDomExtension()` or rewrite unchanged opt-in `<html lang>` and `<html dir>` attributes.
   Same-looking child markup is still replaced with text, and matching custom extensions still run.

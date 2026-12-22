@@ -757,9 +757,13 @@ Event objects are immutable. Reentrant active-language changes are delivered in 
 subscriber receives each transition before the next state becomes active. Calling `setLanguage()`
 inside a subscriber queues the transition; `getLanguage()` still returns the current event's language
 until that event finishes notifying subscribers. Registry changes coalesce reentrant
-updates and finish with the current immutable registry snapshot. Registering the same callback twice
-deduplicates the subscription; either returned cleanup function removes that callback. Use separate
-callback functions when registrations need independent lifetimes.
+updates and finish with the current immutable registry snapshot.
+
+For `subscribe()`, `subscribeLanguages()`, and `subscribeCatalog()`, registering the same callback
+again on the same channel while it is active shares one registration. Either cleanup function can
+remove it. If you subscribe again after removal, old cleanup functions cannot remove the new
+registration. Use separate callbacks for independent lifetimes on the same channel. Changes to
+subscriptions during a notification affect only later notifications.
 
 The core does not read browser preferences, persist language choices, render a language picker, or
 decide which languages an application should expose. Those are application policies. The optional

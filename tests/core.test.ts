@@ -1889,6 +1889,71 @@ test("raw lookup defers both interpolation and brace decoding to downstream pars
   assert.throws(() => translator.translateKey("value", { interpolate: "no" as never }), TypeError);
 });
 
+const subscriptionChannels = [
+  {
+    method: "subscribe",
+    notify: (translator: Translator, value: string) => translator.setLanguage(value),
+  },
+  {
+    method: "subscribeLanguages",
+    notify: (translator: Translator, value: string) => translator.addLanguage({ code: value }),
+  },
+  {
+    method: "subscribeCatalog",
+    notify: (translator: Translator, value: string) =>
+      translator.setTranslation("key", { en: value }),
+  },
+] as const;
+
+for (const { method, notify } of subscriptionChannels) {
+  test(`${method} cleanup cannot remove a later registration of the same callback`, () => {
+    const translator = new Translator();
+    const seen: string[] = [];
+    const listener = () => seen.push("listener");
+    const first = translator[method](listener);
+    translator[method](() => seen.push("other"));
+    const duplicate = translator[method](listener);
+
+    notify(translator, "fi");
+    assert.deepEqual(seen.splice(0), ["listener", "other"]);
+
+    duplicate();
+    notify(translator, "sv");
+    assert.deepEqual(seen.splice(0), ["other"]);
+
+    const current = translator[method](listener);
+    duplicate();
+    first();
+    notify(translator, "de");
+    assert.deepEqual(seen.splice(0), ["other", "listener"]);
+
+    current();
+    notify(translator, "it");
+    assert.deepEqual(seen, ["other"]);
+  });
+
+  test(`${method} changes during dispatch affect only later notifications`, () => {
+    const translator = new Translator();
+    const seen: string[] = [];
+    const listener = () => seen.push("listener");
+    let replaced = false;
+    translator[method](() => {
+      seen.push("first");
+      if (replaced) return;
+      replaced = true;
+      unsubscribe();
+      translator[method](listener);
+    });
+    const unsubscribe = translator[method](listener);
+    translator[method](() => seen.push("last"));
+
+    notify(translator, "fi");
+    assert.deepEqual(seen.splice(0), ["first", "listener", "last"]);
+    notify(translator, "sv");
+    assert.deepEqual(seen, ["first", "last", "listener"]);
+  });
+}
+
 test("language changes queue every nested transition FIFO with matching active state", () => {
   const translator = new Translator();
   const seen: Array<[string, string, boolean, string]> = [];

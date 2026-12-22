@@ -338,6 +338,16 @@ function snapshotImportOptions(options: TranslationImportOptions): TranslationIm
   return { mode, languageMode, replacements };
 }
 
+/** Shares one token among duplicate subscriptions; cleanup can only remove that registration. */
+function registerListener<Event>(
+  listeners: Map<(event: Event) => void, symbol>,
+  listener: (event: Event) => void,
+): () => void {
+  const token = listeners.get(listener) ?? Symbol();
+  listeners.set(listener, token);
+  return () => listeners.get(listener) === token && listeners.delete(listener);
+}
+
 /**
  * DOM-free translation store, language resolver, interpolation service, and locale formatter.
  * Catalog languages and selectable-language metadata are independent. Translation values are
@@ -346,14 +356,17 @@ function snapshotImportOptions(options: TranslationImportOptions): TranslationIm
 export class Translator {
   readonly #translations = new Map<string, Map<string, string>>();
   readonly #languages = new Map<string, LanguageInfo>();
-  readonly #listeners = new Set<(event: LanguageChangeEvent) => void>();
+  readonly #listeners = new Map<(event: LanguageChangeEvent) => void, symbol>();
   readonly #languageChanges: LanguageChangeEvent[] = [];
   #emittingLanguageChange = false;
-  readonly #languageRegistryListeners = new Set<(event: LanguageRegistryChangeEvent) => void>();
+  readonly #languageRegistryListeners = new Map<
+    (event: LanguageRegistryChangeEvent) => void,
+    symbol
+  >();
   #emittingLanguageRegistryChange = false;
   #languageRegistryChangePending = false;
   #languageRegistryRevision = 0;
-  readonly #catalogListeners = new Set<(event: TranslationCatalogChangeEvent) => void>();
+  readonly #catalogListeners = new Map<(event: TranslationCatalogChangeEvent) => void, symbol>();
   #catalogRevision = 0;
   #emittingCatalogChange = false;
   #catalogChangePending = false;
@@ -457,7 +470,7 @@ export class Translator {
             error,
           );
         };
-        for (const listener of [...this.#listeners]) {
+        for (const listener of [...this.#listeners.keys()]) {
           try {
             observeCallbackResult(listener(event), reportFailure);
           } catch (error) {
@@ -609,43 +622,45 @@ export class Translator {
   /**
    * Subscribes synchronously to future language changes, without an initial notification.
    * @param listener - Receives frozen events; throws/rejections are logged, promises not awaited.
-   * @returns Idempotent unsubscribe function; registering the same function twice is deduplicated.
+   * @returns Idempotent cleanup for this registration only. Either cleanup from duplicate
+   * subscriptions removes the shared registration.
    * @throws TypeError if listener is not a function.
    */
   public subscribe(listener: (event: LanguageChangeEvent) => void): () => void {
     if (typeof listener !== "function") {
       throw new TypeError("Translator: language-change listener must be a function");
     }
-    this.#listeners.add(listener);
-    return () => this.#listeners.delete(listener);
+    return registerListener(this.#listeners, listener);
   }
 
   /**
-   * Subscribes synchronously to future registry changes; nested changes coalesce to a new snapshot.
+   * Subscribes synchronously to future registry changes, without an initial notification.
+   * Nested changes coalesce to a new snapshot.
    * @param listener - Receives frozen events; throws/rejections are logged, promises not awaited.
-   * @returns Idempotent unsubscribe function; no initial notification is delivered.
+   * @returns Idempotent cleanup for this registration only. Either cleanup from duplicate
+   * subscriptions removes the shared registration.
    * @throws TypeError if listener is not a function.
    */
   public subscribeLanguages(listener: (event: LanguageRegistryChangeEvent) => void): () => void {
     if (typeof listener !== "function") {
       throw new TypeError("Translator: language-registry listener must be a function");
     }
-    this.#languageRegistryListeners.add(listener);
-    return () => this.#languageRegistryListeners.delete(listener);
+    return registerListener(this.#languageRegistryListeners, listener);
   }
 
   /**
-   * Subscribes synchronously to future catalog changes; nested changes coalesce to the latest revision.
+   * Subscribes synchronously to future catalog changes, without an initial notification.
+   * Nested changes coalesce to the latest revision.
    * @param listener - Receives frozen events; throws/rejections are logged, promises not awaited.
-   * @returns Idempotent unsubscribe function; no initial notification is delivered.
+   * @returns Idempotent cleanup for this registration only. Either cleanup from duplicate
+   * subscriptions removes the shared registration.
    * @throws TypeError if listener is not a function.
    */
   public subscribeCatalog(listener: (event: TranslationCatalogChangeEvent) => void): () => void {
     if (typeof listener !== "function") {
       throw new TypeError("Translator: catalog-change listener must be a function");
     }
-    this.#catalogListeners.add(listener);
-    return () => this.#catalogListeners.delete(listener);
+    return registerListener(this.#catalogListeners, listener);
   }
 
   /**
@@ -1914,7 +1929,7 @@ export class Translator {
             error,
           );
         };
-        for (const listener of [...this.#languageRegistryListeners]) {
+        for (const listener of [...this.#languageRegistryListeners.keys()]) {
           try {
             observeCallbackResult(listener(event), reportFailure);
           } catch (error) {
@@ -1954,7 +1969,7 @@ export class Translator {
             error,
           );
         };
-        for (const listener of [...this.#catalogListeners]) {
+        for (const listener of [...this.#catalogListeners.keys()]) {
           try {
             observeCallbackResult(listener(event), reportFailure);
           } catch (error) {

@@ -484,6 +484,13 @@ stores merge or replace. Commit the selected fallback chain before active-langua
 Do not transfer runtime configuration, subscriptions, or DOM bindings, or introduce a live connection
 between instances.
 
+### Subscription Lifetimes
+
+Each of the three subscription channels maps callbacks to active registration tokens. Duplicate
+subscriptions reuse the token without changing insertion order. Cleanup deletes the callback only
+if its token still matches; registering again after removal creates a new token. Dispatch snapshots
+the callback keys for each event, so changes during delivery affect only later notifications.
+
 ### Catalog Observation
 
 `subscribeCatalog()` delivers frozen `TranslationCatalogChangeEvent` objects with a readonly

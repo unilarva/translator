@@ -50,7 +50,7 @@ servers, workers, and command-line tools; browser integration is isolated in
 - **Scoped UIs and synchronized language controls.** Bind a document or subtree, use independent
   translators for previews, and connect existing native selects or details dropdowns to an observable
   language registry. Direction synchronization is opt-in; styling and persistence stay application-owned.
-- **Observable without a logging dependency.** Subscriptions and structured diagnostics integrate
+- **Observable without a logging dependency.** [Subscriptions](./USAGE.md#languages) and structured diagnostics integrate
   with application infrastructure, while failures in loggers, subscribers, and DOM extensions are
   isolated from unrelated updates.
 - **TypeScript-first ESM.** Public declarations, detached translation snapshots, an encapsulated

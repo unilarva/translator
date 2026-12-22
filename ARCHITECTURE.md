@@ -579,9 +579,11 @@ latest-request-wins policies.
 
 `bindTranslator()` validates its options, builds built-in and extension selectors, subscribes to
 language changes and, unless `updateOnCatalogChange` is false, catalog changes, and performs an
-initial scan. A scan includes the supplied element and its
-descendants. Ordinary ancestor scans do not enter template contents; an explicitly supplied
-`DocumentFragment` or shadow root is a valid update scope.
+initial scan. A scan updates the supplied element if it matches, then takes a static selector
+snapshot of its descendants. Check containment in the actual scan root before rendering each
+match: earlier renders can remove or move nodes, and a detached `DocumentFragment` or shadow root
+is a valid scope. Do not query again during the descendant scan. Ordinary ancestor scans do not
+enter template contents.
 
 Each binding owns its root, translator subscriptions, and marker prefix independently. A prefix that
 differs from the outer binding isolates an overlapping nested scope; without distinct prefixes,

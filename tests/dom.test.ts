@@ -133,6 +133,66 @@ test("renders HTML-like translations as inert text", () => {
   assert.equal(target.children.length, 0);
 });
 
+test("skips a removed marked child but translates a surviving sibling in a detached fragment", () => {
+  const { window, translator } = createFixture();
+  translator.setMissingTranslationPolicy("throw");
+  const wrapper = window.document.createElement("div");
+  wrapper.setAttribute("data-i18n", "shared");
+  wrapper.innerHTML = '<span data-i18n="missing">original child</span>';
+  const child = wrapper.firstElementChild!;
+  const sibling = window.document.createElement("p");
+  sibling.setAttribute("data-i18n", "title");
+  const root = window.document.createDocumentFragment();
+  root.append(wrapper, sibling);
+
+  const binding = bindTranslator(translator, asParentNode(root));
+  assert.equal(wrapper.textContent, "Shared");
+  assert.ok(child.parentNode === null);
+  assert.equal(child.textContent, "original child");
+  assert.equal(sibling.textContent, "Explicit title");
+  binding.dispose();
+});
+
+test("a scoped refresh skips extension targets moved outside the supplied root", () => {
+  const { window, translator } = createFixture();
+  const { body } = window.document;
+  const scope = window.document.createElement("section");
+  const outside = window.document.createElement("aside");
+  scope.innerHTML = "<div></div><span></span><p></p>";
+  body.append(scope, outside);
+  const mover = scope.firstElementChild!;
+  const moved = mover.nextElementSibling!;
+  const remaining = scope.lastElementChild!;
+  const updates: string[] = [];
+  const binding = bindTranslator(translator, asParentNode(body), {
+    extensions: [
+      {
+        selector: "[data-move]",
+        update() {
+          outside.append(moved);
+        },
+      },
+      {
+        selector: "[data-custom]",
+        update(element) {
+          updates.push(element.localName);
+        },
+      },
+    ],
+  });
+
+  mover.setAttribute("data-move", "");
+  moved.setAttribute("data-custom", "");
+  remaining.setAttribute("data-custom", "");
+  binding.update(asParentNode(scope));
+  assert.ok(moved.parentNode === outside);
+  assert.deepEqual(updates, ["p"]);
+  moved.remove();
+  binding.updateElement(asElement(moved));
+  assert.deepEqual(updates, ["p", "span"]);
+  binding.dispose();
+});
+
 test("blocks script/style content and extensions across namespaces but translates safe attributes", () => {
   const { window, translator } = createFixture();
   const root = window.document.createDocumentFragment();

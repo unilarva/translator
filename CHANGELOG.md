@@ -22,9 +22,13 @@
   active still share one registration.
 - **DOM observer behavior:** Refreshes no longer replace already-matching plain text from
   `intlDomExtension()` or rewrite unchanged opt-in `<html lang>` and `<html dir>` attributes.
-  Same-looking child markup is still replaced with text, and matching custom extensions still run.
+  Same-looking child markup is still replaced with text, and in-scope custom extensions still run.
   If you used mutation records as refresh notifications, use translator subscriptions for language
   or catalog changes instead.
+- **DOM scan behavior:** Matched descendants outside the scan root when their turn comes no
+  longer trigger translation lookups or extension callbacks. Missing keys on those nodes no
+  longer block later siblings under the `throw` policy; missing keys still in scope remain
+  fail-fast. To render a node outside the scan root intentionally, call `binding.updateElement()`.
 - Language controls update labels in place when the ordered choices are unchanged, so relabeling
   no longer blurs and refocuses a choice. Native-name labels use registered direction or `dir="auto"`
   without changing which language the choice selects. Formatters can return `{ text, lang, dir }`

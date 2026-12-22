@@ -117,7 +117,8 @@ export interface TranslatorDomExtension {
 export interface TranslatorDomBinding {
   /**
    * Refreshes marked elements and enabled document metadata; no-op after disposal.
-   * An element root is included if it matches. There is no DOM mutation observer.
+   * An element root is included if it matches. Scan matches outside the root when their
+   * turn comes are skipped. There is no DOM mutation observer.
    *
    * @param root - Scope to scan, defaulting to the configured root. Need not lie within it;
    * document metadata still belongs to the configured root's document.
@@ -462,7 +463,10 @@ export function bindTranslator(
       const rootElement = updateRoot as Element;
       if (rootElement.matches(selector)) updateElement(rootElement);
     }
-    updateRoot.querySelectorAll(selector).forEach(updateElement);
+    updateRoot.querySelectorAll(selector).forEach(element => {
+      // Earlier renders can remove matches from this static list. The scope itself may be detached.
+      if (updateRoot.contains(element)) updateElement(element);
+    });
     updateDocument();
   };
 

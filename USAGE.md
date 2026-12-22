@@ -1592,9 +1592,11 @@ binding.dispose();
 The binding performs an initial update and automatically updates its scope after language changes
 and, by default, effective catalog changes. Set `updateOnCatalogChange: false` for manual catalog
 refresh with `update()`, without disabling automatic language updates.
-`update(root)` includes the supplied root element and its descendants. `updateElement(element)`
-updates only that element. `dispose()` removes its language and optional catalog and registry
-subscriptions; it does not remove translated text.
+`update(root)` includes the supplied root element and its descendants. A matched descendant that
+is outside the scan root when its turn comes is skipped, including its translation markers and
+extension callbacks. `updateElement(element)` updates only that element, even outside the binding's
+scope. `dispose()` removes its language and optional catalog and registry subscriptions; it does not
+remove translated text.
 
 Fallback-policy changes emit no existing change events. After changing the primary or additional
 fallbacks, call `binding.update()` even when `updateOnCatalogChange` is enabled.
@@ -1614,7 +1616,7 @@ Refreshes leave enabled `lang` and `dir` attributes alone when they already matc
 Ordinary and Intl text rendering also preserve a matching single text node (or an already empty
 target for empty output). A refresh may therefore produce no mutation records. Use translator
 subscriptions for language or catalog notifications, not a `MutationObserver` on rendered output.
-Matching custom extension callbacks still run on refresh.
+Matching custom extension callbacks still run on refresh for elements in scope.
 
 Ordinary content updates and extension callbacks are skipped on `script` and `style` elements,
 including SVG elements: their text is an active code/style sink, not inert display text. Safe textual
@@ -1623,9 +1625,10 @@ installed subscriptions and DOM listeners before rethrowing, so callers can safe
 configuration and retry.
 
 The missing-translation `throw` policy is deliberately fail-fast for ordinary DOM scans: a failed
-lookup stops that scan, and earlier elements may already have updated. Automatic subscriber failures
-are isolated from other subscribers, not converted into per-element missing-value recovery. Prefer a
-nonthrowing missing policy when a production binding must update every ordinary element.
+lookup on an element still in scope stops that scan, and earlier elements may already have updated.
+Automatic subscriber failures are isolated from other subscribers, not converted into per-element
+missing-value recovery. Prefer a nonthrowing missing policy when a production binding must update
+every ordinary element.
 
 `setValues(element, values)` stores a detached snapshot for that element and updates it immediately.
 Later automatic language or catalog updates render the selected translation with the same values, so

@@ -928,16 +928,22 @@ points rather than changing current return types, event semantics, grammar, or c
 
 | Order | Candidate                           | Importance / implementation gate                  | Complexity  | Public contract addition                  |
 | ----- | ----------------------------------- | ------------------------------------------------- | ----------- | ----------------------------------------- |
-| 1     | Inserted markup observation         | High for dynamic imperative DOM when needed       | Medium-high | Opt-in scheduling and binding lifecycle   |
-| 2     | JSON-to-key declaration generation  | When external JSON makes typed keys inconvenient  | Medium      | Separate tooling inputs and output        |
-| 3     | Stable reactive snapshots           | Design from a concrete framework/SSR integration  | Medium-high | Stable identity and comprehensive events  |
-| 4     | One framework adapter               | When a target framework integration is required   | Medium      | Adapter lifecycle and SSR/hydration       |
-| 5     | Compiled plural and select messages | High i18n value; promote when messages require it | High        | Separate evaluation and compiled catalogs |
-| 6     | Source key extraction               | Separate tooling project with defined languages   | High        | Source syntax and dynamic-key policy      |
-| 7     | Broader rich-text grammar           | Only with a concrete grammar requirement          | High        | Opt-in grammar and node/renderer types    |
-| 8     | Asynchronous rendering              | Only when synchronous rendering is insufficient   | High        | Separate async lifecycle and completion   |
+| 1     | Inserted markup observation         | Deferred until insertion-site refresh is hard     | Medium-high | Opt-in scheduling and binding lifecycle   |
+| 2     | Stable reactive snapshots           | Design from a concrete framework/SSR integration  | Medium-high | Stable identity and comprehensive events  |
+| 3     | One framework adapter               | When a target framework integration is required   | Medium      | Adapter lifecycle and SSR/hydration       |
+| 4     | Compiled plural and select messages | High i18n value; promote when messages require it | High        | Separate evaluation and compiled catalogs |
+| 5     | Source key extraction               | Separate tooling project with defined languages   | High        | Source syntax and dynamic-key policy      |
+| 6     | Broader rich-text grammar           | Only with a concrete grammar requirement          | High        | Opt-in grammar and node/renderer types    |
+| 7     | Asynchronous rendering              | Only when synchronous rendering is insufficient   | High        | Separate async lifecycle and completion   |
 
 ### Inserted Markup Observation
+
+**Deferred.** [Persistent bindings](USAGE.md#scoped-and-nested-bindings) refresh on later translator
+changes, not on insertion itself. Consumers that control insertion can call `binding.update(scope)`
+after inserting markup or `binding.update(fragment)` before attaching it. An asynchronous observer
+cannot replace that pre-attachment refresh, and its scheduling and cleanup costs outweigh the wiring
+it would save today. Revisit when a consumer has frequent insertions it cannot reliably refresh at
+the insertion site.
 
 Start with a disabled-by-default observer for inserted element subtrees, not marker edits or general
 selector dependency tracking. Batch nested additions, ignore removed nodes, use the owning realm,

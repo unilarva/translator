@@ -523,7 +523,9 @@ have already changed and notified those categories. Never roll back callback wri
    before each read in case an earlier getter removed or hid it.
 4. Validate each property's fixed orientation while building temporary maps and issue records.
    Accept plain records across realms, not class instances, and reject sparse string arrays.
-5. Concatenate string-array values and apply configured literal source replacements before storage.
+5. Capture each string array's length once, reject invalid lengths, and concatenate own string
+   fragments as they are read and validated. Do not reread slots or invoke array methods on the input.
+   Apply configured literal source replacements to the resulting string before storage.
 6. Reject if no catalog property was read, and check whether issues make either selected
    destructive mode unsafe.
 7. Commit only affected staged key and registry maps; avoid copying unrelated catalog entries.

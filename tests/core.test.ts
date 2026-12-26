@@ -916,6 +916,55 @@ test("sparse string arrays are invalid and cannot bypass destructive guards", ()
   }
 });
 
+test("translation arrays store only the fragments read and validated once", () => {
+  const translator = new Translator({ missingTranslationPolicy: "key" });
+  let reads = 0;
+  const changing = Object.defineProperty(["", " text"], 0, {
+    get: () => (++reads === 1 ? "Valid" : 42),
+  });
+  const customJoin = Object.assign(["Plain", " text"], { join: () => 42 });
+
+  const report = translator.importTranslations(
+    bundle({ changing: { en: changing }, customJoin: { en: customJoin }, empty: { en: [] } }),
+  );
+
+  assert.deepEqual(report.issues, []);
+  assert.equal(report.importedValues, 3);
+  assert.equal(translator.translateKey("changing", { interpolate: false }), "Valid text");
+  assert.equal(translator.translateKey("customJoin", { interpolate: false }), "Plain text");
+  assert.equal(translator.translateKey("empty"), "");
+  assert.equal(reads, 1);
+});
+
+test("translation arrays capture their length once before reading fragments", () => {
+  const translator = new Translator();
+  let reads = 0;
+  const fragments = new Proxy(["First", " second"], {
+    get(target, key, receiver) {
+      if (key === "length") return ++reads === 1 ? 2 : 1;
+      return Reflect.get(target, key, receiver);
+    },
+  });
+  const report = translator.importTranslations(languageBundle({ en: { message: fragments } }));
+
+  assert.deepEqual(report.issues, []);
+  assert.equal(translator.translateKey("message"), "First second");
+  assert.equal(reads, 1);
+});
+
+test("translation array proxies with invalid lengths report invalid values", () => {
+  const translator = new Translator();
+  for (const length of ["1", NaN, -1, 0.5, 2 ** 32]) {
+    const fragments = new Proxy(["Text"], {
+      get: (target, key, receiver) =>
+        key === "length" ? length : Reflect.get(target, key, receiver),
+    });
+    const report = translator.importTranslations(bundle({ message: { en: fragments } }));
+    assert.equal(report.importedValues, 0);
+    assert.equal(report.issues[0]?.code, "invalid-value");
+  }
+});
+
 test("interpolation preserves escaped, nested, malformed semantics with linear suffix scanning", () => {
   const cases = [
     ["{{a}}", "{a}"],
@@ -1116,16 +1165,24 @@ test("throwing bundle getters return a report without committing staged changes"
   assert.deepEqual(emptyTranslator.getLanguages(), []);
 });
 
-test("reports read failures inside translation values and language metadata", () => {
+test("reports read failures inside translation values and language metadata", async () => {
   const translator = new Translator();
   const fragments = ["Text"];
+  const failure = new Error("unreadable field");
   function fail(): never {
-    throw new Error("unreadable field");
+    throw failure;
   }
   Object.defineProperty(fragments, 0, { get: fail });
-  const report = translator.importTranslations(languageBundle({ en: { greeting: fragments } }));
+  const data = languageBundle({ en: { greeting: fragments } });
+  const report = translator.importTranslations(data);
   assert.equal(report.issues[0]?.code, "invalid-value");
   assert.equal(report.issues[0]?.path, "translator-i18n.language-data.en.greeting");
+  await assert.rejects(
+    translator.loadTranslationFiles(["broken"], {
+      fetch: async () => ({ json: async () => data }),
+    }),
+    error => error === failure,
+  );
 
   const withMetadata = translator.importTranslations({
     "translator-i18n": {

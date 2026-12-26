@@ -16,6 +16,10 @@
   translations in `replace-all` mode. Make the catalog property enumerable to import it, or use an
   explicit empty catalog to clear translations. A catalog deleted or hidden by an earlier getter
   is skipped; if no catalog is read, the import is rejected. Parsed JSON is unaffected.
+- **Programmatic bundle change:** String-array translations now use the length and fragment values
+  read on the first pass, without calling a custom `join()`. Array proxies reporting invalid lengths
+  are rejected. If you relied on custom concatenation, pass the resulting string instead. Parsed JSON
+  is unaffected.
 - Cleanup functions from `subscribe()`, `subscribeLanguages()`, and `subscribeCatalog()` no longer
   remove a newer registration of the same callback. To remove the new registration, use the
   cleanup function returned when you re-subscribed. Duplicate subscriptions while a callback is

@@ -270,12 +270,20 @@ function unwrapTranslationData(
   return wrapped;
 }
 
-/** Validates a dense string array before joining it without separators. */
+/** Concatenates only the strings validated during a single pass over a dense array. */
 function readTranslationArray(value: unknown[]): string | null {
-  for (let index = 0; index < value.length; index++) {
-    if (!Object.hasOwn(value, index) || typeof value[index] !== "string") return null;
+  const length = value.length;
+  // An array proxy can report a length outside the normal unsigned 32-bit range.
+  if (!Number.isInteger(length) || length < 0 || length >= 2 ** 32) return null;
+
+  let text = "";
+  for (let index = 0; index < length; index++) {
+    if (!Object.hasOwn(value, index)) return null;
+    const fragment = value[index];
+    if (typeof fragment !== "string") return null;
+    text += fragment;
   }
-  return value.join("");
+  return text;
 }
 
 /** Validates and snapshots the allowed metadata fields. */
@@ -699,6 +707,7 @@ export class Translator {
 
   /**
    * Validates and imports a required-envelope bundle, concatenating arrays and canonicalizing tags.
+   * Dense string arrays are read once per fragment and concatenated without invoking `join()`.
    * Merge imports can accept valid parts despite issues. Issues abort replace-keys imports and
    * replace-all on a nonempty catalog, or metadata replacement on a nonempty registry when
    * the bundle supplies languages. These blocked imports leave both stores unchanged.

@@ -163,8 +163,10 @@ on-demand loading or several language-oriented resources:
 ```
 
 Values are strings or dense arrays of strings. Arrays are concatenated during import, which lets JSON
-authors split long source lines without introducing separators. Sparse arrays are rejected. Plain
-records from another JavaScript realm are accepted; class instances are not plain bundle records.
+authors split long source lines without introducing separators. Sparse arrays are rejected. For
+in-memory arrays, the importer reads the length once and reads each fragment once. A custom `join()`
+is ignored; pass a string if you need custom concatenation. Plain records from another JavaScript
+realm are accepted; class instances are not plain bundle records.
 
 Optional `languages` metadata registers selectable language names and direction independently of
 translation values:

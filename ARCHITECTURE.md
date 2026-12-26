@@ -898,6 +898,10 @@ For every package change:
 
 ### Browser Smoke
 
+Run `npm run test:everything` from the package directory for full qualification: `validate`
+followed by Chromium, Firefox, and WebKit smoke tests in Docker. Docker must be running; no native
+Playwright browser installation is needed for this command.
+
 From the package directory, use the same Playwright browsers locally or in the matching Docker image:
 
 ```sh

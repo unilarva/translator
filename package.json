@@ -78,6 +78,7 @@
     "test:browser": "node ./scripts/test-browser.mjs",
     "test:browser:docker": "node ./scripts/test-browser.mjs --docker",
     "test:browser:docker:webkit": "node ./scripts/test-browser.mjs --docker webkit",
+    "test:everything": "npm run validate && npm run test:browser:docker",
     "typecheck:src": "tsc -p tsconfig.build.json --noEmit",
     "typecheck:test": "tsc -p tsconfig.test.json",
     "typecheck": "npm run typecheck:src && npm run typecheck:test",

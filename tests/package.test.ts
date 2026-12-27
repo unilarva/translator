@@ -155,7 +155,7 @@ test("README core and browser quick starts work together", async () => {
   try {
     // Execute the authored snippets through the existing TS test loader, without a duplicate fixture.
     const browserImports = browserCode.match(/^import .+;$/gm) ?? [];
-    const source = `${browserImports.join("\n")}\n${coreCode}\nexport { translator };\nexport function run(document: Document) {\n${browserCode.replace(/^import .+;$/gm, "")}\n}`;
+    const source = `${browserImports.join("\n")}\n${coreCode}\nexport { translator };\nexport function run(document: Document) {\n${browserCode.replace(/^import .+;$/gm, "")}\nreturn disposeTranslations;\n}`;
     const fixture = join(directory, "quick-start.mts");
     await writeFile(
       fixture,
@@ -171,17 +171,30 @@ test("README core and browser quick starts work together", async () => {
     );
     const { translator, run } = (await tsImport(fixture, import.meta.url)) as {
       translator: Translator;
-      run(document: unknown): void;
+      run(document: unknown): () => void;
     };
     assert.equal(translator.translateKey("greeting", { values: { name: "Ada" } }), "Hei Ada");
     window.document.body.innerHTML = markup;
-    run(window.document);
-    assert.equal(window.document.querySelector("#greeting")!.textContent, "Hello Lin");
+    const dispose = run(window.document);
+    const greeting = window.document.querySelector("#greeting")!;
+    const select = window.document.querySelector("select")!;
+    assert.equal(greeting.textContent, "Hei Ada");
+    assert.equal(window.document.documentElement.lang, "fi");
+    assert.equal(select.value, "fi");
+
+    select.value = "en";
+    select.dispatchEvent(new window.Event("change"));
+    assert.equal(translator.getLanguage(), "en");
+    assert.equal(greeting.textContent, "Hello Ada");
     assert.equal(window.document.documentElement.lang, "en");
-    assert.equal(window.document.querySelector("select")!.value, "en");
+
+    dispose();
     translator.setLanguage("fi");
-    assert.equal(window.document.querySelector("#greeting")!.textContent, "Hello Lin");
-    assert.equal(window.document.querySelector("select")!.value, "en");
+    assert.equal(greeting.textContent, "Hello Ada");
+    assert.equal(select.value, "en");
+    assert.equal(window.document.documentElement.lang, "en");
+    select.dispatchEvent(new window.Event("change"));
+    assert.equal(translator.getLanguage(), "fi");
   } finally {
     await window.happyDOM.close();
     await rm(directory, { recursive: true, force: true });

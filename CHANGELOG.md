@@ -2,6 +2,8 @@
 
 ## Unreleased
 
+## 0.6.0 - 2026-12-28
+
 - DOM bindings now warn via the optional logger when `data-i18n-attrs` (or its custom-prefix
   equivalent) has no non-empty translation key, even if it is the only marker on the element.
   The shared attribute list is still ignored.

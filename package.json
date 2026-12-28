@@ -91,8 +91,8 @@
     "@types/node": "22.13.17",
     "happy-dom": "^21.0.4",
     "playwright": "1.61.1",
-    "prettier": "^3.9.10",
-    "tsx": "^4.23.15",
-    "typescript": "^7.0.2"
+    "prettier": "^3.10.3",
+    "tsx": "^4.23.16",
+    "typescript": "^7.1.2"
   }
 }
